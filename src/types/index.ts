@@ -37,3 +37,25 @@ export type PaymentWorkflowType = "PAY_BEFORE_VISIT" | "PAY_AFTER_VISIT" | "SPLI
 export * from "./subscription";
 export * from "./audit";
 export * from "./branch";
+
+// ═══════════════════════════════════════════════
+// LABORATORY MODULE TYPES (Phase 1)
+// ═══════════════════════════════════════════════
+export enum LabRole {
+  LAB_ADMIN = "LAB_ADMIN",
+  LAB_RECEPTIONIST = "LAB_RECEPTIONIST",
+  LAB_TECHNICIAN = "LAB_TECHNICIAN",
+  LAB_DOCTOR = "LAB_DOCTOR",
+}
+
+// مفاتيح الميزات (Features) المستخدمة في النظام
+export const FEATURES = {
+  ONLINE_BOOKING: "ONLINE_BOOKING",
+  AUDIT_LOGS: "AUDIT_LOGS",
+  DOCTOR_ATTENDANCE: "DOCTOR_ATTENDANCE",
+  LABORATORY_MODULE: "LABORATORY_MODULE",
+};
+
+export type LabResultType = "NUMERIC" | "TEXT" | "POSITIVE_NEGATIVE" | "CATEGORICAL";
+export type LabSexScope = "MALE" | "FEMALE" | "ANY";
+export type LabAgeUnit = "YEARS" | "MONTHS" | "DAYS";

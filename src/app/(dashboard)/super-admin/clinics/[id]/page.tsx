@@ -6,9 +6,10 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { ClinicLifecycleActions } from "@/components/super-admin/clinic-lifecycle-actions"
+import { LaboratoryToggle } from "@/components/super-admin/laboratory-toggle"
 import { 
   Building2, Users, Calendar, FileText, Activity, MapPin, ArrowLeft, 
-  ShieldCheck, UserCircle, Clock, CreditCard, History
+  ShieldCheck, UserCircle, Clock, CreditCard, History, FlaskConical
 } from "lucide-react"
 import { formatDistanceToNow, format, differenceInDays } from "date-fns"
 import Link from "next/link"
@@ -110,6 +111,19 @@ export default async function ClinicDetailsPage({ params }: { params: Promise<{ 
                 endDate={clinic.subscription?.endDate ?? null}
                 daysLeft={daysLeft}
               />
+            </CardContent>
+          </Card>
+
+          {/* Module Configuration Card */}
+          <Card className="premium-card border-none">
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <FlaskConical className="h-5 w-5 text-[#A78BFA]" />
+                Module Configuration
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <LaboratoryToggle clinicId={id} initialEnabled={clinic.laboratoryConfig?.isEnabled || false} />
             </CardContent>
           </Card>
 

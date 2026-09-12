@@ -19,6 +19,9 @@ import {
   BarChart3,
   Activity,
   Zap,
+  FlaskConical, // تم إضافة أيقونة المختبر
+  TestTube,
+  ClipboardList,
 } from "lucide-react"
 import { Separator } from "@/components/ui/separator"
 import { useSubscription } from "@/hooks/use-subscription"
@@ -49,6 +52,13 @@ const mainNav: NavItem[] = [
   { name: "Waiting Room", href: "/waiting-room", icon: Monitor },
   { name: "Online Bookings", href: "/appointments/online", icon: Globe, featureKey: "ONLINE_BOOKING" },
   { name: "Invoices", href: "/invoices", icon: Receipt },
+  // ═══ Laboratory Module Links ═══
+  { name: "Laboratory", href: "/laboratory", icon: FlaskConical, featureKey: "LABORATORY_MODULE" },
+  { name: "Lab Tests", href: "/laboratory/tests", icon: TestTube, featureKey: "LABORATORY_MODULE" },
+  { name: "Lab Orders", href: "/laboratory/orders", icon: ClipboardList, featureKey: "LABORATORY_MODULE" },
+  { name: "Lab Reports", href: "/laboratory/reports", icon: FileText, featureKey: "LABORATORY_MODULE" },
+  { name: "Lab Billing", href: "/laboratory/billing", icon: Receipt, featureKey: "LABORATORY_MODULE" },
+  { name: "Lab Settings", href: "/laboratory/settings", icon: Settings, featureKey: "LABORATORY_MODULE" },
 ]
 
 const adminSectionNav: NavItem[] = [
@@ -78,9 +88,6 @@ function getNavForRole(role: string): NavSection[] {
   const sections: NavSection[] = []
 
   // ═══ Main navigation — available to all roles ═══
-  // Receptionist sees main nav without feature-gated items filtered by checkFeature
-  // Doctor sees main nav without feature-gated items filtered by checkFeature
-  // Admin sees full main nav
   sections.push({ items: mainNav })
 
   // ═══ Doctor/Receptionist: minimal account section ═══

@@ -1,12 +1,10 @@
 "use client"
 
 import { useState } from "react"
-import { signIn } from "next-auth/react"
-import { useRouter } from "next/navigation"
 import { Stethoscope, Mail, Lock, ArrowRight, Shield, Users, CalendarDays } from "lucide-react"
+import { loginAction } from "@/actions/auth"
 
 export default function LoginPage() {
-  const router = useRouter()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -18,19 +16,16 @@ export default function LoginPage() {
     setError(null)
 
     try {
-      const res = await signIn("credentials", {
-        email,
-        password,
-        redirect: false,
-      })
-
-      if (res?.ok) {
-        router.push("/dashboard")
-        router.refresh()
-      } else {
-        setError("Incorrect email or password. Please try again.")
+      const result = await loginAction(email, password)
+      
+      // لو وصلنا هنا وكان success، الـ redirect حصل من السيرفر
+      // لو كان فيه error، نعرضه
+      if (result && !result.success && result.error) {
+        setError(result.error)
       }
     } catch {
+      // ✅ NEXT_REDIRECT errors مش بتنمسك هنا - Next.js بيشتغل عليها تلقائياً
+      // لو وصلنا هنا، ده error حقيقي مش متوقع
       setError("Something went wrong. Please try again.")
     } finally {
       setLoading(false)
@@ -180,7 +175,7 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Signup Link - أضفنا ده */}
+          {/* Signup Link */}
           <div className="mt-6 text-center text-sm text-muted-foreground">
             Don&apos;t have an account?{" "}
             <a href="/signup" className="font-semibold text-primary hover:underline">

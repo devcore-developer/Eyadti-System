@@ -6,7 +6,7 @@ import { PatientDeleteButton } from "@/components/patients/patient-delete-button
 import { ActivityTimeline } from "@/components/audit/activity-timeline"
 import { getEntityTimeline } from "@/lib/actions/audit"
 import { EmptyState } from "@/components/shared/empty-state"
-import { ArrowLeft, Stethoscope, Pencil, CalendarDays, FileText, Pill, History, Upload, Activity, Phone, Mail, MapPin, Clock, ImagePlus, Receipt } from "lucide-react"
+import { ArrowLeft, Stethoscope, Pencil, CalendarDays, FileText, Pill, History, Upload, Activity, Phone, Mail, MapPin, Clock, ImagePlus, Receipt, FlaskConical } from "lucide-react"
 import { PatientProfileHeader } from "@/components/patients/patient-profile-header"
 import { PatientSummaryCards } from "@/components/patients/patient-summary-cards"
 import { getPatientGallery } from "@/actions/gallery"
@@ -14,6 +14,7 @@ import { PatientGallery } from "@/components/patients/patient-gallery"
 import { PatientHistorySection } from "@/components/patients/patient-history-section"
 import { PatientTabs } from "@/components/patients/patient-tabs"
 import { hasFeature } from "@/lib/services/feature-gate"
+import { PatientLabHistory } from "@/components/patients/patient-lab-history"
 
 export default async function PatientDetailPage({ params }: { params: Promise<{ id: string }> }) {
   let session
@@ -218,6 +219,17 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
                 )}
               </div>
             )}
+
+            {/* Laboratory History Section */}
+            <div id="laboratory">
+              <div className="flex items-center justify-between mb-4 sm:mb-6">
+                <h2 className="text-lg sm:text-xl font-semibold text-foreground flex items-center gap-2">
+                  <FlaskConical className="h-5 w-5 text-[#6B9CFF]" />
+                  Laboratory History
+                </h2>
+              </div>
+              <PatientLabHistory patientId={patient.id} />
+            </div>
 
             {/* Invoices Section — ADMIN and RECEPTIONIST only (DOCTOR excluded) */}
             {isBilling && (

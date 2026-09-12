@@ -150,7 +150,6 @@ async function DashboardContent({ period }: { period: FilterPeriod }) {
 
   const upcomingComponent = <UpcomingAppointments appointments={recentActivity.appointments.slice(0, 3)} />
 
-  // ── FIX: Doctor gets full-width RecentActivity (no grid wrapper) ──
   const recentListsComponent = hideOtherDoctors ? (
     <RecentActivity
       patients={recentActivity.patients}

@@ -425,6 +425,7 @@ export async function getClinicDetails(clinicId: string) {
           orderBy: { createdAt: 'desc' },
           take: 10
         },
+        laboratoryConfig: true, // <--- تم إضافة هذا السطر فقط لجلب حالة المختبر
         _count: { select: { patients: true, appointments: true, invoices: true, users: true } }
       }
     })
