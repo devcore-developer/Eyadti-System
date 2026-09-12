@@ -6,12 +6,16 @@ import { ResultEntryForm } from "@/components/laboratory/result-entry-form";
 import { VerifyActions } from "@/components/laboratory/verify-actions";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 
-export default async function ResultsEntryPage({ params }: { params: { id: string } }) {
+// ✅ تم تعديل النوع ليكون Promise
+export default async function ResultsEntryPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session?.user?.clinicId) redirect("/login");
 
+  // ✅ يجب عمل await للـ params
+  const { id } = await params;
+  
   const order = await prisma.labOrder.findFirst({
-    where: { id: params.id, clinicId: session.user.clinicId },
+    where: { id, clinicId: session.user.clinicId },
     include: {
       patient: true,
       items: true,

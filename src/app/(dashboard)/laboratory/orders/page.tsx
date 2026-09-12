@@ -6,9 +6,12 @@ import { Button } from "@/components/ui/button";
 import { PlusCircle, FlaskConical } from "lucide-react";
 import Link from "next/link";
 
-export default async function LabOrdersPage({ searchParams }: { searchParams: { search?: string; status?: string } }) {
-  const search = searchParams.search || "";
-  const status = searchParams.status || "ALL";
+// ✅ تم تعديل النوع ليكون Promise
+export default async function LabOrdersPage({ searchParams }: { searchParams: Promise<{ search?: string; status?: string }> }) {
+  // ✅ يجب عمل await للـ searchParams
+  const resolvedSearchParams = await searchParams;
+  const search = resolvedSearchParams.search || "";
+  const status = resolvedSearchParams.status || "ALL";
 
   const orders = await getLabOrders({ search, status });
 

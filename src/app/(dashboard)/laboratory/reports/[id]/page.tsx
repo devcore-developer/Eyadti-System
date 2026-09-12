@@ -4,8 +4,12 @@ import { Card } from "@/components/ui/card";
 import { ReportActions } from "@/components/laboratory/report-actions";
 import { PrintButton } from "@/components/laboratory/print-button";
 
-export default async function ReportPreviewPage({ params }: { params: { id: string } }) {
-  const report = await getLabReportById(params.id);
+// ✅ تم تعديل النوع ليكون Promise
+export default async function ReportPreviewPage({ params }: { params: Promise<{ id: string }> }) {
+  // ✅ يجب عمل await للـ params
+  const { id } = await params;
+  
+  const report = await getLabReportById(id);
   if (!report) return notFound();
 
   const data = report.reportData as any;

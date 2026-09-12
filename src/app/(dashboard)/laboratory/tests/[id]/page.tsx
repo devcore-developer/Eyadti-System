@@ -7,9 +7,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ArrowLeft, PlusCircle } from "lucide-react";
 import Link from "next/link";
 
-export default async function TestDetailPage({ params }: { params: { id: string } }) {
-  const test = await getLabTestById(params.id);
+// ✅ تم تعديل النوع ليكون Promise
+export default async function TestDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  // ✅ يجب عمل await للـ params
+  const { id } = await params;
   
+  const test = await getLabTestById(id);
   if (!test) return notFound();
 
   return (

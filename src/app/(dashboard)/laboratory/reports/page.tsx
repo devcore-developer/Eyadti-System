@@ -4,9 +4,12 @@ import { ReportTable } from "@/components/laboratory/report-table";
 import { ReportFilters } from "@/components/laboratory/report-filters";
 import { FileText } from "lucide-react";
 
-export default async function LabReportsPage({ searchParams }: { searchParams: { search?: string; status?: string } }) {
-  const search = searchParams.search || "";
-  const status = searchParams.status || "ALL";
+// ✅ تم تعديل النوع ليكون Promise
+export default async function LabReportsPage({ searchParams }: { searchParams: Promise<{ search?: string; status?: string }> }) {
+  // ✅ يجب عمل await للـ searchParams
+  const resolvedSearchParams = await searchParams;
+  const search = resolvedSearchParams.search || "";
+  const status = resolvedSearchParams.status || "ALL";
 
   const reports = await getLabReports({ search, status });
 
