@@ -86,7 +86,7 @@ export async function getLabTestById(testId: string) {
   const session = await auth();
   if (!session?.user?.clinicId) return null;
 
-  return prisma.laboratoryTest.findFirst({
+  const test = await prisma.laboratoryTest.findFirst({
     where: { id: testId, clinicId: session.user.clinicId },
     include: { 
       category: true,
@@ -96,8 +96,15 @@ export async function getLabTestById(testId: string) {
       } 
     },
   });
-}
 
+  if (!test) return null;
+
+  // ✅ تحويل Decimal إلى Number لتفادي خطأ Next.js
+  return {
+    ...test,
+    price: Number(test.price)
+  };
+}
 export async function createLabTest(data: any): Promise<ActionResult> {
   const session = await auth();
   if (!session?.user?.clinicId) return { success: false, error: "Unauthorized" };
