@@ -1,18 +1,21 @@
-import { getLabTests, getLabCategories, seedDefaultLabCatalog } from "@/lib/actions/laboratory";
+import { getLabTests, getLabCategories, seedComprehensiveLabCatalog } from "@/lib/actions/laboratory";
 import { Card } from "@/components/ui/card";
 import { TestTable } from "@/components/laboratory/test-table";
 import { TestFilters } from "@/components/laboratory/test-filters";
 import { Button } from "@/components/ui/button";
 import { PlusCircle, FlaskConical } from "lucide-react";
 import Link from "next/link";
+import { ImportCatalogDialog } from "@/components/laboratory/import-catalog-dialog";
 
-// ✅ تم تعديل النوع ليكون Promise
-export default async function LabTestsPage({ searchParams }: { searchParams: Promise<{ search?: string; category?: string; status?: string }> }) {
-  // ✅ يجب عمل await للـ searchParams
+export default async function LabTestsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+}) {
   const resolvedSearchParams = await searchParams;
-  const search = resolvedSearchParams.search || "";
-  const categoryId = resolvedSearchParams.category || "";
-  const status = resolvedSearchParams.status || "ALL";
+  const search = typeof resolvedSearchParams.search === 'string' ? resolvedSearchParams.search : "";
+  const categoryId = typeof resolvedSearchParams.category === 'string' ? resolvedSearchParams.category : "";
+  const status = typeof resolvedSearchParams.status === 'string' ? resolvedSearchParams.status : "ALL";
 
   const [tests, categories] = await Promise.all([
     getLabTests({ search, categoryId, status }),
@@ -32,11 +35,19 @@ export default async function LabTestsPage({ searchParams }: { searchParams: Pro
           </p>
         </div>
         <div className="flex gap-2">
-          <form action={seedDefaultLabCatalog}>
+          {/* زر الاستيراد */}
+          <ImportCatalogDialog />
+          
+          {/* زر الزرع الشامل (اختياري) */}
+          <form action={async () => {
+            "use server";
+            await seedComprehensiveLabCatalog();
+          }}>
             <Button type="submit" variant="outline" size="sm">
               Seed Default Catalog
             </Button>
           </form>
+
           <Button asChild size="sm">
             <Link href="/laboratory/tests/new">
               <PlusCircle className="mr-2 h-4 w-4" /> Add Test

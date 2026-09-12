@@ -7,6 +7,9 @@ import { checkAndExpireTrials } from "./services/trial-system";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   secret: process.env.AUTH_SECRET,
+  // ✅ تم إضافة هذا السطر لحل مشكلة UnknownAction في Next.js 16
+  trustHost: true, 
+  
   pages: {
     signIn: "/login",
   },

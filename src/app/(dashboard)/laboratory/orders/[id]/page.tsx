@@ -5,16 +5,19 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SampleActions } from "@/components/laboratory/sample-actions";
+import { GenerateReportButton } from "@/components/laboratory/generate-report-button";
 import Link from "next/link";
-import { ArrowLeft, Receipt, Eye } from "lucide-react";
+import { ArrowLeft, Receipt, Eye, FlaskConical } from "lucide-react";
 
-// ✅ تم تعديل النوع ليكون Promise
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  // ✅ يجب عمل await للـ params
+  // ✅ استخراج الـ id من Promise
   const { id } = await params;
-  
   const order = await getLabOrderById(id);
+  
   if (!order) return notFound();
+
+  // الحالات التي تسمح بالدخول لإدخال النتائج
+  const canEnterResults = order.status === "PROCESSING" || order.status === "RESULTED" || order.status === "VERIFIED";
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -27,7 +30,21 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <p className="text-sm text-muted-foreground">Ordered at: {new Date(order.orderedAt).toLocaleString()}</p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {/* زر الدخول لصفحة النتائج */}
+          {canEnterResults && (
+            <Button asChild>
+              <Link href={`/laboratory/orders/${order.id}/results`}>
+                <FlaskConical className="mr-2 h-4 w-4" /> Enter / View Results
+              </Link>
+            </Button>
+          )}
+
+          {/* زر توليد التقرير (يظهر فقط إذا تم التحقق من النتائج) */}
+          {order.status === "VERIFIED" && (
+            <GenerateReportButton orderId={order.id} />
+          )}
+
           {/* زر إنشاء الفاتورة إذا لم تكن موجودة */}
           {!order.invoiceId && order.status !== "CANCELLED" && (
             <form action={createLabInvoice.bind(null, order.id)}>

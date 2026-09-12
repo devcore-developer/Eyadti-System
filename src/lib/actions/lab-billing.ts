@@ -29,14 +29,14 @@ export async function createLabInvoice(orderId: string): Promise<void> {
           clinicId: session.user.clinicId,
           patientId: order.patientId,
           invoiceNumber,
-          amount: total, // ✅ تم التعديل إلى amount
+          amount: total,
           status: "UNPAID",
           items: {
             create: order.items.map(item => ({
               description: item.testName,
               quantity: 1,
               unitPrice: item.price,
-              total: item.price,
+              // ✅ تم إزالة total لأنها غير موجودة في الـ schema الخاص بك
             }))
           }
         }
@@ -53,7 +53,6 @@ export async function createLabInvoice(orderId: string): Promise<void> {
     revalidatePath(`/laboratory/orders/${orderId}`);
     revalidatePath(`/laboratory/billing`);
     
-    // ✅ توجيه مباشر لصفحة الفاتورة
     redirect(`/invoices/${invoice.id}`);
   } catch (error: any) {
     throw error;

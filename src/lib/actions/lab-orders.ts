@@ -6,18 +6,62 @@ import { revalidatePath } from "next/cache";
 import { ActionResult } from "@/types";
 import { labOrderSchema, sampleRejectionSchema } from "@/lib/validations/lab-order";
 
-async function generateOrderNumber(clinicId: string, tx: any) {
-  const year = new Date().getFullYear();
-  const count = await tx.labOrder.count({ where: { clinicId } });
-  return `LAB-${year}-${String(count + 1).padStart(6, "0")}`;
+// ═══════════════════════════════════════════════
+// PATIENT ACTIONS (Walk-ins & Search)
+// ═══════════════════════════════════════════════
+
+// 1. دالة تسجيل مريض جديد من المختبر
+export async function createLabWalkInPatient(data: { fullName: string; phone: string; gender?: string; dateOfBirth?: string }): Promise<ActionResult<{ id: string; fullName: string }>> {
+  const session = await auth();
+  if (!session?.user?.clinicId) return { success: false, error: "Unauthorized" };
+
+  try {
+    // 1. بناء كائن البيانات الأساسي
+    const patientData: any = {
+      clinicId: session.user.clinicId,
+      fullName: data.fullName,
+      phone: data.phone,
+      gender: (data.gender as any) || "MALE",
+    };
+
+    // 2. إضافة dateOfBirth فقط إذا تم إرساله
+    if (data.dateOfBirth) {
+      patientData.dateOfBirth = new Date(data.dateOfBirth);
+    }
+
+    const patient = await prisma.patient.create({
+      data: patientData
+    });
+    
+    return { success: true, data: { id: patient.id, fullName: patient.fullName } };
+  } catch (error: any) {
+    return { success: false, error: "Failed to create patient" };
+  }
 }
 
-async function generateSampleNumber(clinicId: string, tx: any) {
-  const year = new Date().getFullYear();
-  const count = await tx.labSample.count({ where: { clinicId } });
-  return `S-${year}-${String(count + 1).padStart(6, "0")}`;
+// 2. دالة البحث عن المرضى
+export async function searchPatientsForLab(query: string) {
+  const session = await auth();
+  if (!session?.user?.clinicId || !query) return [];
+
+  return prisma.patient.findMany({
+    where: { 
+      clinicId: session.user.clinicId,
+      OR: [
+        { fullName: { contains: query, mode: "insensitive" } },
+        { phone: { contains: query } }
+      ]
+    },
+    take: 5,
+    select: { id: true, fullName: true, phone: true }
+  });
 }
 
+// ═══════════════════════════════════════════════
+// ORDER ACTIONS
+// ═══════════════════════════════════════════════
+
+// 3. دالة إنشاء الطلب والفاتورة التلقائية
 export async function createLabOrder(data: any): Promise<ActionResult> {
   const session = await auth();
   if (!session?.user?.clinicId) return { success: false, error: "Unauthorized" };
@@ -26,8 +70,11 @@ export async function createLabOrder(data: any): Promise<ActionResult> {
   if (!parsed.success) return { success: false, error: parsed.error.issues[0].message };
 
   try {
-    await prisma.$transaction(async (tx) => {
-      const orderNumber = await generateOrderNumber(session.user.clinicId!, tx);
+    const result = await prisma.$transaction(async (tx) => {
+      // أ. إنشاء الطلب
+      const year = new Date().getFullYear();
+      const orderCount = await tx.labOrder.count({ where: { clinicId: session.user.clinicId! } });
+      const orderNumber = `LAB-${year}-${String(orderCount + 1).padStart(6, "0")}`;
       
       const order = await tx.labOrder.create({
         data: {
@@ -35,45 +82,40 @@ export async function createLabOrder(data: any): Promise<ActionResult> {
           patientId: parsed.data.patientId,
           orderNumber,
           priority: parsed.data.priority,
-          referringDoctor: parsed.data.referringDoctor,
-          notes: parsed.data.notes,
           orderedById: session.user.id,
           status: "ORDERED",
-          items: {
-            create: await Promise.all(parsed.data.testIds.map(async (testId: string) => {
-              const test = await tx.laboratoryTest.findFirst({
-                where: { id: testId, clinicId: session.user.clinicId },
-                select: { name: true, code: true, price: true }
-              });
-              if (!test) throw new Error("Test not found");
-              return {
-                testId,
-                testName: test.name,
-                testCode: test.code,
-                price: test.price,
-              };
-            }))
-          }
         }
       });
 
-      // Auto-generate samples based on specimen types
+      // ب. جلب الاختبارات وحفظها كـ Items
       const tests = await tx.laboratoryTest.findMany({
-        where: { id: { in: parsed.data.testIds } },
-        select: { specimenType: true }
+        where: { id: { in: parsed.data.testIds }, clinicId: session.user.clinicId! },
       });
 
+      const totalAmount = tests.reduce((sum, test) => sum + Number(test.price), 0);
+
+      await tx.labOrderItem.createMany({
+        data: tests.map(test => ({
+          orderId: order.id,
+          testId: test.id,
+          testName: test.name,
+          testCode: test.code,
+          price: test.price,
+        }))
+      });
+
+      // ج. إنشاء العينات تلقائياً
       const specimenGroups = new Set(tests.map(t => t.specimenType || "Unknown"));
-      
       for (const specimen of specimenGroups) {
-        const sampleNumber = await generateSampleNumber(session.user.clinicId!, tx);
+        const sampleCount = await tx.labSample.count({ where: { clinicId: session.user.clinicId! } });
+        const sampleNumber = `S-${year}-${String(sampleCount + 1).padStart(6, "0")}`;
         await tx.labSample.create({
           data: {
             clinicId: session.user.clinicId!,
             orderId: order.id,
             sampleNumber,
             specimenType: specimen,
-            status: "COLLECTED", // Assuming collected upon order creation for workflow
+            status: "COLLECTED",
             collectedById: session.user.id,
           }
         });
@@ -84,24 +126,45 @@ export async function createLabOrder(data: any): Promise<ActionResult> {
         data: { status: "SAMPLE_COLLECTED" }
       });
 
-      await tx.auditLog.create({
+      // د. إنشاء الفاتورة تلقائياً
+      const invCount = await tx.invoice.count({ where: { clinicId: session.user.clinicId! } });
+      const invoiceNumber = `INV-LAB-${year}-${String(invCount + 1).padStart(6, "0")}`;
+
+      const invoice = await tx.invoice.create({
         data: {
           clinicId: session.user.clinicId!,
-          userId: session.user.id,
-          action: "LAB_ORDER_CREATED",
-          entityType: "LAB_ORDER",
-          entityId: order.id,
+          patientId: order.patientId,
+          invoiceNumber,
+          amount: totalAmount,
+          status: "UNPAID",
+          items: {
+            create: tests.map(test => ({
+              description: test.name,
+              quantity: 1,
+              unitPrice: test.price,
+            }))
+          }
         }
       });
+
+      await tx.labOrder.update({
+        where: { id: order.id },
+        data: { invoiceId: invoice.id }
+      });
+
+      return { orderId: order.id, invoiceId: invoice.id };
     });
 
     revalidatePath("/laboratory/orders");
-    return { success: true };
+    revalidatePath("/laboratory/billing");
+    
+    return { success: true, redirectTo: `/invoices/${result.invoiceId}` };
   } catch (error: any) {
     return { success: false, error: error.message || "Failed to create order" };
   }
 }
 
+// 4. جلب الطلبات
 export async function getLabOrders({ search = "", status = "ALL" }: { search?: string; status?: string }) {
   const session = await auth();
   if (!session?.user?.clinicId) return [];
@@ -129,11 +192,12 @@ export async function getLabOrders({ search = "", status = "ALL" }: { search?: s
   });
 }
 
+// 5. جلب طلب واحد بالتفاصيل
 export async function getLabOrderById(orderId: string) {
   const session = await auth();
   if (!session?.user?.clinicId) return null;
 
-  return prisma.labOrder.findFirst({
+  const order = await prisma.labOrder.findFirst({
     where: { id: orderId, clinicId: session.user.clinicId },
     include: {
       patient: true,
@@ -144,10 +208,25 @@ export async function getLabOrderById(orderId: string) {
           collectedBy: { select: { name: true } },
           receivedBy: { select: { name: true } }
         }
-      }
+      },
+      reports: true 
     }
   });
+
+  if (!order) return null;
+
+  return {
+    ...order,
+    items: order.items.map(item => ({
+      ...item,
+      price: Number(item.price)
+    }))
+  };
 }
+
+// ═══════════════════════════════════════════════
+// SAMPLE ACTIONS
+// ═══════════════════════════════════════════════
 
 export async function receiveSample(sampleId: string): Promise<ActionResult> {
   const session = await auth();

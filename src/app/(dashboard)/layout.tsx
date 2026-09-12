@@ -13,6 +13,8 @@ import { SubscriptionGuard } from "@/components/billing/subscription-guard"
 import { cn } from "@/lib/utils"
 import { getSupportModeClinicData } from "@/lib/actions/super-admin"
 import { getFeatureAccess } from "@/lib/services/feature-gate"
+// ✅ استيراد SessionProvider
+import { SessionProvider } from "next-auth/react"
 
 export const dynamic = 'force-dynamic'
 
@@ -42,9 +44,19 @@ export default async function DashboardLayout({ children }: { children: React.Re
     : null) : null
 
   // ── Use the proven getFeatureAccess from feature-gate.ts ──
-  const features = session.user.clinicId
-    ? await getFeatureAccess(session.user.clinicId)
+  let features: Record<string, boolean> = session.user.clinicId
+    ? await getFeatureAccess(session.user.clinicId) as Record<string, boolean>
     : {}
+
+  // ─── [إضافة المختبر للـ Features] ───
+  if (session.user.clinicId) {
+    const labConfig = await prisma.laboratoryConfig.findUnique({
+      where: { clinicId: session.user.clinicId },
+      select: { isEnabled: true }
+    });
+    features.LABORATORY_MODULE = labConfig?.isEnabled || false;
+  }
+  // ──────────────────────────────────
 
   if (!isSupportMode && !isSuperAdmin && subscription?.status === "SUSPENDED") {
     redirect("/suspended")
@@ -69,7 +81,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const selectedBranch = branches.find(b => b.id === selectedBranchId)
 
   return (
-    <>
+    // ✅ لف الكود بـ SessionProvider
+    <SessionProvider>
       {isSupportMode && supportData && (
         <SupportModeBanner 
           clinicId={supportClinicId}
@@ -168,6 +181,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
         <CommandPalette />
       </div>
-    </>
+    </SessionProvider>
   )
 }

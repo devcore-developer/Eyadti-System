@@ -44,6 +44,9 @@ type NavSection = {
 // MAIN NAVIGATION — reordered per spec:
 // Dashboard → New Visit → Patients → Appointments → Waiting Room → Online Booking → Invoices
 // ═══════════════════════════════════════════════════════════════
+// داخل src/components/dashboard/sidebar-nav.tsx
+// استبدل مصفوفة mainNav بهذا:
+
 const mainNav: NavItem[] = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { name: "New Visit", href: "/reception/new", icon: UserPlus },
@@ -52,13 +55,8 @@ const mainNav: NavItem[] = [
   { name: "Waiting Room", href: "/waiting-room", icon: Monitor },
   { name: "Online Bookings", href: "/appointments/online", icon: Globe, featureKey: "ONLINE_BOOKING" },
   { name: "Invoices", href: "/invoices", icon: Receipt },
-  // ═══ Laboratory Module Links ═══
+  // ✅ عنصر المختبر الوحيد
   { name: "Laboratory", href: "/laboratory", icon: FlaskConical, featureKey: "LABORATORY_MODULE" },
-  { name: "Lab Tests", href: "/laboratory/tests", icon: TestTube, featureKey: "LABORATORY_MODULE" },
-  { name: "Lab Orders", href: "/laboratory/orders", icon: ClipboardList, featureKey: "LABORATORY_MODULE" },
-  { name: "Lab Reports", href: "/laboratory/reports", icon: FileText, featureKey: "LABORATORY_MODULE" },
-  { name: "Lab Billing", href: "/laboratory/billing", icon: Receipt, featureKey: "LABORATORY_MODULE" },
-  { name: "Lab Settings", href: "/laboratory/settings", icon: Settings, featureKey: "LABORATORY_MODULE" },
 ]
 
 const adminSectionNav: NavItem[] = [
