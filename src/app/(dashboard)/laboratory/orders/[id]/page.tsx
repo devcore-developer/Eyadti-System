@@ -8,8 +8,12 @@ import { SampleActions } from "@/components/laboratory/sample-actions";
 import Link from "next/link";
 import { ArrowLeft, Receipt, Eye } from "lucide-react";
 
-export default async function OrderDetailPage({ params }: { params: { id: string } }) {
-  const order = await getLabOrderById(params.id);
+// ✅ تم تعديل النوع ليكون Promise
+export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  // ✅ يجب عمل await للـ params
+  const { id } = await params;
+  
+  const order = await getLabOrderById(id);
   if (!order) return notFound();
 
   return (
