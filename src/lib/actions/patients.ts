@@ -22,6 +22,9 @@ export async function searchPatients(query: string): Promise<ActionResult<{ id: 
     const patients = await prisma.patient.findMany({
       where: {
         clinicId,
+        // 🔒 TASK 1 FIX: المرضى المؤرشفين مبيظهروش في البحث/الاختيار
+        // للحجز والزيارات الجديدة (تاريخهم القديم بيفضل متاح من غير تغيير)
+        archivedAt: null,
         // ═══ صريح: لا نستبعد أي مريض ═══
         // إذا كان هناك حقل status، نضمن إرجاع النشط فقط
         // لكن لا نفلتر بناءً على الزيارات أو المواعيد
@@ -153,15 +156,152 @@ export async function updatePatient(patientId: string, formData: FormData): Prom
   return { success: true }
 }
 
+// ═══════════════════════════════════════════════════════
+// ✨ TASK 1: Patient Deletion Info + Safe Deletion + Archiving
+//
+// السبب الجذري لمشكلة "Can't delete patient":
+// deletePatient القديم كان بيعمل prisma.patient.delete مباشرة.
+// في السكيمة: Appointment و Invoice مربوطين بـ onDelete: Restrict —
+// فأي مريض ليه مواعيد أو فواتير بيضرب FK constraint (P2003) وبيقع
+// في catch عام بيرجع "Cannot delete patient." بدون أي تفاصيل.
+// أخطر من كده: Visit/Prescription/Booking/Attachment كلها Cascade —
+// مريض عنده زيارات بس من غير مواعيد كان الحذف "ينجح" ويمسح
+// السجلات الطبية بصمت!
+//
+// الحل:
+// Case A — مريض من غير أي سجلات: حذف نهائي آمن + audit log.
+// Case B — مريض له سجلات: رفض الحذف مع أعداد السجلات الحقيقية
+//          من الداتابيز + بديل الأرشفة (archivedAt).
+// ═══════════════════════════════════════════════════════
+
+export type PatientDeletionCounts = {
+  appointments: number
+  visits: number
+  prescriptions: number
+  invoices: number
+  payments: number
+  labOrders: number
+  labReports: number
+  attachments: number
+  bookings: number
+  galleryItems: number
+  allergies: number
+  medicalHistory: number
+  surgicalHistory: number
+}
+
+export type PatientDeletionInfo = {
+  canHardDelete: boolean
+  counts: PatientDeletionCounts
+}
+
+async function countPatientDependencies(patientId: string): Promise<PatientDeletionCounts> {
+  const [
+    appointments,
+    visits,
+    prescriptions,
+    invoices,
+    payments,
+    labOrders,
+    labReports,
+    attachments,
+    bookings,
+    galleryItems,
+    allergies,
+    medicalHistory,
+    surgicalHistory,
+  ] = await Promise.all([
+    prisma.appointment.count({ where: { patientId } }),
+    prisma.visit.count({ where: { patientId } }),
+    prisma.prescription.count({ where: { patientId } }),
+    prisma.invoice.count({ where: { patientId } }),
+    prisma.payment.count({ where: { invoice: { patientId } } }),
+    prisma.labOrder.count({ where: { patientId } }),
+    prisma.labReport.count({ where: { patientId } }),
+    prisma.attachment.count({ where: { patientId } }),
+    prisma.booking.count({ where: { patientId } }),
+    prisma.galleryItem.count({ where: { patientId } }),
+    prisma.patientAllergy.count({ where: { patientId } }),
+    prisma.patientMedicalHistory.count({ where: { patientId } }),
+    prisma.patientSurgicalHistory.count({ where: { patientId } }),
+  ])
+
+  return {
+    appointments,
+    visits,
+    prescriptions,
+    invoices,
+    payments,
+    labOrders,
+    labReports,
+    attachments,
+    bookings,
+    galleryItems,
+    allergies,
+    medicalHistory,
+    surgicalHistory,
+  }
+}
+
+// ─── Get Patient Deletion Info (للـ dialog قبل الحذف) ────
+export async function getPatientDeletionInfo(patientId: string): Promise<ActionResult<PatientDeletionInfo>> {
+  try {
+    const { clinicId } = await requireRole("SUPER_ADMIN", "ADMIN")
+
+    const patient = await prisma.patient.findFirst({
+      where: { id: patientId, clinicId },
+      select: { id: true, fullName: true, archivedAt: true },
+    })
+    if (!patient) return { success: false, error: "Patient not found" }
+
+    const counts = await countPatientDependencies(patientId)
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
+
+    return { success: true, data: { canHardDelete: total === 0, counts } }
+  } catch (error: any) {
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to load patient deletion info." }
+  }
+}
+
 // ─── Delete Patient ──────────────────────────────────
-export async function deletePatient(patientId: string): Promise<ActionResult> {
+export async function deletePatient(patientId: string): Promise<ActionResult<PatientDeletionInfo>> {
   try {
     const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
 
     const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId: clinicId } })
     if (!existing) return { success: false, error: "Patient not found" }
 
-    await prisma.patient.delete({ where: { id: patientId } })
+    // ✅ TASK 1 FIX: بنعدّ السجلات المرتبطة الحقيقية قبل الحذف
+    const counts = await countPatientDependencies(patientId)
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
+
+    // Case B — له تاريخ طبي/مالي: ممنوع الحذف النهائي، الأرشفة هي الحل
+    if (total > 0) {
+      return {
+        success: false,
+        error: "This patient has associated medical or financial records and cannot be permanently deleted. You can archive this patient instead.",
+        data: { canHardDelete: false, counts },
+      }
+    }
+
+    // Case A — من غير أي سجلات: حذف نهائي آمن
+    // (نستخدم delete بحيث أي FK جديد يترصّد بوضوح بدل ما يمسح شئ بالغلط)
+    try {
+      await prisma.patient.delete({ where: { id: patientId } })
+    } catch (fkError: any) {
+      // حماية إضافية من race condition (سجل اتعمل بين العد والحذف)
+      if (fkError?.code === "P2003") {
+        const freshCounts = await countPatientDependencies(patientId)
+        return {
+          success: false,
+          error: "This patient has associated medical or financial records and cannot be permanently deleted. You can archive this patient instead.",
+          data: { canHardDelete: false, counts: freshCounts },
+        }
+      }
+      throw fkError
+    }
 
     await auditLog({ clinicId, userId, action: "DELETE", entityType: "PATIENT", entityId: patientId, oldValues: existing })
   } catch (error: any) {
@@ -171,6 +311,86 @@ export async function deletePatient(patientId: string): Promise<ActionResult> {
   }
 
   revalidatePath("/patients")
+  return { success: true, data: { canHardDelete: true, counts: {
+    appointments: 0, visits: 0, prescriptions: 0, invoices: 0, payments: 0,
+    labOrders: 0, labReports: 0, attachments: 0, bookings: 0, galleryItems: 0,
+    allergies: 0, medicalHistory: 0, surgicalHistory: 0,
+  } } }
+}
+
+// ─── Archive Patient ─────────────────────────────────
+// ✨ TASK 1: أرشفة آمنة — المريض بيختفي من القوائم والبحث الجديد،
+// وكل سجلاته الطبية والمالية بتفضل زي ما هي بالكامل.
+export async function archivePatient(patientId: string): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
+
+    const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!existing) return { success: false, error: "Patient not found" }
+
+    if (existing.archivedAt) {
+      return { success: false, error: "Patient is already archived." }
+    }
+
+    const updated = await prisma.patient.update({
+      where: { id: patientId },
+      data: { archivedAt: new Date() },
+    })
+
+    await auditLog({
+      clinicId,
+      userId,
+      action: "ARCHIVE",
+      entityType: "PATIENT",
+      entityId: patientId,
+      oldValues: { archivedAt: existing.archivedAt },
+      newValues: { archivedAt: updated.archivedAt },
+    })
+  } catch (error: any) {
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to archive patient." }
+  }
+
+  revalidatePath("/patients")
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ─── Restore Archived Patient ────────────────────────
+export async function restorePatient(patientId: string): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
+
+    const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!existing) return { success: false, error: "Patient not found" }
+
+    if (!existing.archivedAt) {
+      return { success: false, error: "Patient is not archived." }
+    }
+
+    await prisma.patient.update({
+      where: { id: patientId },
+      data: { archivedAt: null },
+    })
+
+    await auditLog({
+      clinicId,
+      userId,
+      action: "RESTORE",
+      entityType: "PATIENT",
+      entityId: patientId,
+      oldValues: { archivedAt: existing.archivedAt },
+      newValues: { archivedAt: null },
+    })
+  } catch (error: any) {
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to restore patient." }
+  }
+
+  revalidatePath("/patients")
+  revalidatePath(`/patients/${patientId}`)
   return { success: true }
 }
 

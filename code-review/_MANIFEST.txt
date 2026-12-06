@@ -1,0 +1,37 @@
+NEXORA CODE COLLECTION — MANIFEST
+============================================================
+root folder : D:\DevCore\Nexora
+generated   : 2026-12-05T15:48:22.989Z
+
+collected : 815 files, 104097 lines, 3.91 MB
+chunks    : 6 (max 0.80 MB each)
+
+OUTPUT FILES
+------------------------------------------------------------
+  bundle-01.txt   695 KB, 157 files
+  bundle-02.txt   814 KB, 108 files
+  bundle-03.txt   819 KB, 156 files
+  bundle-04.txt   817 KB, 157 files
+  bundle-05.txt   816 KB, 150 files
+  bundle-06.txt   420 KB, 87 files
+  _TREE.txt            all files listed (send this FIRST if nothing else)
+  _STATS.txt           largest files, folder sizes, client/server mix
+  _PROBLEMS_SCAN.txt   automatic first-pass problem scan (IMPORTANT)
+  _MANIFEST.txt        this file
+
+SKIPPED (on purpose)
+------------------------------------------------------------
+  secrets/env/locks (4): evolution-api/.env, evolution-api/package-lock.json, .env, package-lock.json
+  excluded dirs (9): .git, android\.idea, android\app\build, android\build, android\capacitor-cordova-android-plugins\build, evolution-api\.git, evolution-api\.vscode, evolution-api\manager\dist, node_modules
+  other extensions (146)
+  too big >2MB (0): 
+  binary/unreadable (0)
+
+WHAT TO DO NEXT
+------------------------------------------------------------
+1. Check _PROBLEMS_SCAN.txt yourself first — it lists config gaps, duplicate files,
+   huge files, "any" usage and security-sensitive spots.
+2. Send to the assistant: _MANIFEST.txt + _TREE.txt + _STATS.txt + _PROBLEMS_SCAN.txt
+   + the bundle-XX.txt files (all of them, one message at a time).
+   If you must paste instead of uploading, re-run with --maxmb 0.15
+   so each chunk fits in a chat message.

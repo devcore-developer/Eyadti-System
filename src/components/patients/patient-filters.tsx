@@ -15,13 +15,24 @@ const sortOptions = [
   { label: "Oldest First", value: "asc" },
 ]
 
-export function PatientFilters() {
+// ✨ TASK 1: فلتر حالة المريض (نشط / مؤرشف) — متاح للـ ADMIN و SUPER_ADMIN بس
+const statusOptions = [
+  { label: "Active Patients", value: "active" },
+  { label: "Archived Patients", value: "archived" },
+]
+
+type Props = {
+  canViewArchived?: boolean
+}
+
+export function PatientFilters({ canViewArchived = false }: Props) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [isPending, startTransition] = useTransition()
 
   const currentGender = searchParams.get("gender") || ""
   const currentSort = searchParams.get("sort") || "desc"
+  const currentStatus = searchParams.get("status") === "archived" ? "archived" : "active"
 
   function updateFilter(key: string, value: string) {
     const params = new URLSearchParams(searchParams.toString())
@@ -43,6 +54,19 @@ export function PatientFilters() {
 
   return (
     <div className="flex flex-wrap items-center gap-3">
+      {canViewArchived && (
+        <select
+          value={currentStatus}
+          onChange={(e) => updateFilter("status", e.target.value === "archived" ? "archived" : "")}
+          disabled={isPending}
+          className={selectClasses}
+        >
+          {statusOptions.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
+      )}
+
       <select
         value={currentGender}
         onChange={(e) => updateFilter("gender", e.target.value)}

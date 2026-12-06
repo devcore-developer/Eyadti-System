@@ -305,6 +305,7 @@ model Patient {
   fullName        String
   phone           String
   email           String?
+  archivedAt      DateTime?
   gender          Gender
   dateOfBirth     DateTime
   address         String?
@@ -331,6 +332,7 @@ model Patient {
   @@index([branchId])
   @@index([phone])
   @@index([email])
+  @@index([clinicId, archivedAt])
   @@map("patients")
 }
 

@@ -1,4 +1,6 @@
 // src/types/audit.ts
+// ✅ تمت إضافة: ARCHIVE / RESTORE / INVITATION_SENT / INVITATION_RESENT + كيان CLINIC
+// (تعديل إضافي فقط — كل القيم القديمة زي ما هي)
 
 export type AuditAction =
   | "CREATE"
@@ -11,7 +13,11 @@ export type AuditAction =
   | "UPGRADE"
   | "DOWNGRADE"
   | "ACTIVATE"
-  | "DEACTIVATE";
+  | "DEACTIVATE"
+  | "ARCHIVE"
+  | "RESTORE"
+  | "INVITATION_SENT"
+  | "INVITATION_RESENT";
 
 export type EntityType =
   | "PATIENT"
@@ -23,6 +29,7 @@ export type EntityType =
   | "USER"
   | "SUBSCRIPTION"
   | "BRANCH"
+  | "CLINIC"
   | "ALLERGY"
   | "MEDICAL_HISTORY"
   | "SURGICAL_HISTORY";  
@@ -72,6 +79,10 @@ export const ACTION_COLORS: Record<AuditAction, string> = {
   DOWNGRADE: "bg-gray-100 text-gray-800",
   ACTIVATE: "bg-green-100 text-green-800",
   DEACTIVATE: "bg-yellow-100 text-yellow-800",
+  ARCHIVE: "bg-gray-100 text-gray-800",             // ✨ أرشفة المريض
+  RESTORE: "bg-emerald-100 text-emerald-800",       // ✨ استرجاع مريض مؤرشف
+  INVITATION_SENT: "bg-blue-100 text-blue-800",     // ✨ إرسال دعوة حساب
+  INVITATION_RESENT: "bg-indigo-100 text-indigo-800" // ✨ إعادة إرسال دعوة
 };
 
 export const ENTITY_LABELS: Record<EntityType, string> = {
@@ -84,6 +95,7 @@ export const ENTITY_LABELS: Record<EntityType, string> = {
   USER: "User",
   SUBSCRIPTION: "Subscription",
   BRANCH: "Branch",
+  CLINIC: "Clinic",
   ALLERGY: "Allergy",
   MEDICAL_HISTORY: "Medical History",
   SURGICAL_HISTORY: "Surgical History"

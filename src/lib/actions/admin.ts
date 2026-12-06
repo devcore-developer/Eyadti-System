@@ -3,7 +3,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
-import { requireRole, requireSelfEdit, AuthenticationError, AuthorizationError } from "@/lib/permissions"
+import { requireRole, requireSelfEdit, requireFinancialAccess, AuthenticationError, AuthorizationError } from "@/lib/permissions"
 import { createUserSchema, updateUserSchema, updateClinicSchema } from "@/lib/validations/admin"
 import type { ActionResult } from "@/types"
 import { hash } from "bcryptjs"
@@ -726,33 +726,64 @@ export async function getActivePlansForCodes() {
   }
 }
 
+// ═════════════════════════════════════════════════════════════════
+// 🔒 SECURITY FIX (P0): recordPayment — كانت أخطر ثغرة في الملف.
+// المشاكل القديمة:
+//   1) مفيش فحص دور — أي مستخدم مسجل دخول كان يسجل دفعات
+//   2) الفاتورة بتجي بالـ ID من أي عيادة — من غير فحص ملكية
+//      (يعني موظف عيادة A يسجل دفعة على فاتورة عيادة B!)
+//   3) مفيش فحص للمبلغ — سالب أو صفر أو NaN بيتسجل عادي،
+//      وأي مبلغ (حتى 1 جنيه) بيخلي الفاتورة PAID
+//   4) الدفع + تحديث الفاتورة كانوا عمليتين منفصلتين من غير transaction
+//   5) الـ payment كان بيتسجل باسم عيادة المستخدم مش عيادة الفاتورة
+// الإصلاح: requireFinancialAccess + فحص ملكية + تحقق المبلغ + transaction.
+// ═════════════════════════════════════════════════════════════════
 export async function recordPayment(invoiceId: string, amount: number, method: string) {
   try {
-    const session = await auth()
-    if (!session?.user?.clinicId) return { success: false, error: "Unauthorized" }
+    // 🔒 SECURITY FIX: guard مالي — بيمنع DOCTOR/RECEPTIONIST وبيطلب تسجيل دخول
+    const session = await requireFinancialAccess()
+
+    // 🔒 SECURITY FIX: التحقق من المبلغ قبل أي حاجة
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return { success: false, error: "Invalid payment amount" }
+    }
+    const MAX_PAYMENT_AMOUNT = 10_000_000 // حد أقصى منطقي للدفعة الواحدة (10M)
+    if (amount > MAX_PAYMENT_AMOUNT) {
+      return { success: false, error: "Payment amount exceeds the maximum allowed" }
+    }
 
     const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } })
     if (!invoice) return { success: false, error: "Invoice not found" }
 
-    // 1. تسجيل عملية الدفع
-    await prisma.payment.create({
-      data: {
-        invoiceId,
-        amount,
-        method: method as any,
-        recordedById: session.user.id,
-        clinicId: session.user.clinicId,
-      }
-    })
+    // 🔒 SECURITY FIX: الفاتورة لازم تكون من عيادة المستخدم نفسه
+    // (SUPER_ADMIN بس اللي بيتخطى الفحص ده لأنه مسؤول المنصة)
+    if (session.role !== "SUPER_ADMIN" && invoice.clinicId !== session.clinicId) {
+      return { success: false, error: "Invoice not found" }
+    }
 
-    // 2. تحديث حالة الفاتورة
-    await prisma.invoice.update({
-      where: { id: invoiceId },
-      data: { status: "PAID" }
+    // 1. تسجيل عملية الدفع + 2. تحديث حالة الفاتورة — في transaction واحدة
+    await prisma.$transaction(async (tx) => {
+      await tx.payment.create({
+        data: {
+          invoiceId,
+          amount,
+          method: method as any,
+          recordedById: session.userId,
+          clinicId: invoice.clinicId,
+        }
+      })
+
+      await tx.invoice.update({
+        where: { id: invoiceId },
+        data: { status: "PAID" }
+      })
     })
 
     return { success: true }
   } catch (error) {
+    if (error instanceof AuthenticationError || error instanceof AuthorizationError) {
+      return { success: false, error: error.message }
+    }
     return { success: false, error: "Failed to record payment" }
   }
 }

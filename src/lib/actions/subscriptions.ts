@@ -23,11 +23,20 @@ export async function subscribeToPlan(
   try {
     const session = await auth();
     // FIX #42: Remove dead OWNER role check
-    if (!session?.user || session.user.role !== "ADMIN") {
-      return { success: false, error: "Only admins can manage subscriptions." };
+    // 🔒 SECURITY FIX (P0):clinicId كان جاي من العميل (validated.clinicId) —
+    // يعني أي ADMIN عيادة يقدر يفعّل/يرفع/ينزّل اشتراك أي عيادة تانية
+    // بمجرد إنه يبعت clinicId بتاعها في الـ request!
+    // الإصلاح: clinicId بيتجاب من الـ session بس، ولو العميل بعت clinicId
+    // مختلف بنرفض الطلب فورًا.
+    if (!session?.user || session.user.role !== "ADMIN" || !session.user.clinicId) {
+      return { success: false, error: "Only clinic admins can manage subscriptions." };
     }
+    const clinicId = session.user.clinicId;
 
     const validated = createSubscriptionSchema.parse(formData);
+    if (validated.clinicId && validated.clinicId !== clinicId) {
+      return { success: false, error: "You can only manage your own clinic's subscription." };
+    }
 
     const newPlan = await prisma.plan.findUnique({
       where: { id: validated.planId },
@@ -36,7 +45,7 @@ export async function subscribeToPlan(
       return { success: false, error: "Selected plan is not available." };
     }
 
-    const currentSub = await getSubscription(validated.clinicId);
+    const currentSub = await getSubscription(clinicId);
 
     let action: "CREATE" | "UPGRADE" | "DOWNGRADE" = "CREATE";
     let oldPlanName = "Free";
@@ -59,7 +68,7 @@ export async function subscribeToPlan(
       ];
 
       for (const resource of resources) {
-        const usage = await checkUsageLimit(validated.clinicId, resource);
+        const usage = await checkUsageLimit(clinicId, resource);
         const newLimit = resource === "DOCTORS" ? newPlan.maxDoctors :
                          resource === "USERS" ? newPlan.maxUsers :
                          resource === "PATIENTS" ? newPlan.maxPatients :
@@ -76,13 +85,13 @@ export async function subscribeToPlan(
     }
 
     const subscription = await activateSubscription(
-      validated.clinicId,
+      clinicId,
       validated.planId,
       validated.billingCycle
     );
 
     await auditLog({
-      clinicId: validated.clinicId,
+      clinicId: clinicId,
       userId: session.user.id,
       action: action,
       entityType: "SUBSCRIPTION",
@@ -106,8 +115,10 @@ export async function cancelMySubscription(
   try {
     const session = await auth();
     // FIX #42: Remove dead OWNER role check
-    if (!session?.user || session.user.role !== "ADMIN") {
-      return { success: false, error: "Only admins can cancel subscriptions." };
+    // 🔒 SECURITY FIX (P0): الاشتراك كان بيتلغى بالـ ID اللي جاي من العميل
+    // من غير أي فحص ملكية — أي ADMIN كان يقدر يلغي اشتراك أي عيادة تانية.
+    if (!session?.user || session.user.role !== "ADMIN" || !session.user.clinicId) {
+      return { success: false, error: "Only clinic admins can cancel subscriptions." };
     }
 
     const validated = cancelSubscriptionSchema.parse(formData);
@@ -118,6 +129,10 @@ export async function cancelMySubscription(
 
     if (!sub) {
       return { success: false, error: "Subscription not found." };
+    }
+
+    if (sub.clinicId !== session.user.clinicId) {
+      return { success: false, error: "You can only cancel your own clinic's subscription." };
     }
 
     await cancelSubscription(validated.subscriptionId);
@@ -152,8 +167,20 @@ export async function reactivateMySubscription(
   try {
     const session = await auth();
     // FIX #42: Remove dead OWNER role check
-    if (!session?.user || session.user.role !== "ADMIN") {
-      return { success: false, error: "Only admins can manage subscriptions." };
+    // 🔒 SECURITY FIX (P0): نفس ثغرة الإلغاء — إعادة التفعيل كانت بتحصل
+    // على أي اشتراك بالـ ID من غير فحص ملكية.
+    if (!session?.user || session.user.role !== "ADMIN" || !session.user.clinicId) {
+      return { success: false, error: "Only clinic admins can manage subscriptions." };
+    }
+
+    const sub = await prisma.subscription.findUnique({
+      where: { id: subscriptionId },
+    });
+    if (!sub) {
+      return { success: false, error: "Subscription not found." };
+    }
+    if (sub.clinicId !== session.user.clinicId) {
+      return { success: false, error: "You can only reactivate your own clinic's subscription." };
     }
 
     await reactivateSubscription(subscriptionId, planId, billingCycle);

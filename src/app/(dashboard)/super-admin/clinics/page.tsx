@@ -1,4 +1,4 @@
-import { getAllClinicsForTable } from "@/lib/actions/super-admin"
+import { getClinicsOverview } from "@/lib/actions/clinic-provisioning"
 import { auth } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import { ClinicsManagementClient } from "./clinics-client"
@@ -9,7 +9,8 @@ export default async function ClinicsManagementPage() {
   
   if (!session?.user || session.user.role !== "SUPER_ADMIN") redirect("/dashboard")
 
-  const clinics = await getAllClinicsForTable()
+  // ✨ TASK 2: overview موحّد (إحصائيات + عيادات بأعداد الدكاترة والريسبشن)
+  const overview = await getClinicsOverview()
 
   return (
     <div className="p-6 md:p-8 space-y-6 max-w-[1600px] mx-auto">
@@ -22,7 +23,7 @@ export default async function ClinicsManagementPage() {
         {/* ✅ زرار التصدير وعدد العيادات في نفس السطر */}
         <div className="flex items-center gap-3">
           <div className="text-sm text-muted-foreground bg-muted/50 px-4 py-2 rounded-lg border">
-            Total: <span className="font-semibold text-foreground">{clinics.length}</span> Clinics
+            Total: <span className="font-semibold text-foreground">{overview?.stats.total ?? 0}</span> Clinics
           </div>
           
           {/* ✅ زرار الـ PDF الجديد */}
@@ -30,7 +31,14 @@ export default async function ClinicsManagementPage() {
         </div>
       </div>
 
-      <ClinicsManagementClient initialClinics={clinics} />
+      {overview ? (
+        <ClinicsManagementClient
+          stats={overview.stats}
+          clinics={overview.clinics}
+        />
+      ) : (
+        <p className="text-sm text-muted-foreground">Failed to load clinics. Please try again.</p>
+      )}
     </div>
   )
 }

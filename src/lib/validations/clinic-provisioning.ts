@@ -1,0 +1,112 @@
+import { z } from "zod"
+
+// ═══════════════════════════════════════════════════════════════
+// ✨ NEW: Clinic Provisioning Schemas — التحقق من مدخلات معالج إنشاء
+// العيادة من السوبر أدمن (Task 2). كل الفحوصات تتنفذ server-side
+// قبل أي كتابة في الداتابيز.
+// ═══════════════════════════════════════════════════════════════
+
+// نفس أنماط التليفون المستخدمة في المشروع (اختياري لكن لو موجود يكون سليم)
+const phoneSchema = z
+  .string()
+  .regex(/^[+\d][\d\s\-()]{5,19}$/, "Invalid phone number")
+  .optional()
+  .or(z.literal(""))
+
+const optionalEmail = z
+  .string()
+  .email("Invalid email")
+  .optional()
+  .or(z.literal(""))
+
+export const clinicInfoSchema = z.object({
+  name: z.string().min(2, "Clinic name is required").max(120),
+  nameAr: z.string().max(120).optional().or(z.literal("")),
+  slug: z
+    .string()
+    .max(60)
+    .regex(/^[a-z0-9-]*$/, "Slug can only contain lowercase letters, numbers and dashes")
+    .optional()
+    .or(z.literal("")),
+  phone: phoneSchema,
+  email: optionalEmail,
+  address: z.string().max(300).optional().or(z.literal("")),
+  // ييجي من /api/upload (Cloudinary secure URL) — بنمتأكد إنه URL صالح
+  logoUrl: z.string().url("Invalid logo URL").optional().or(z.literal("")),
+})
+
+export const clinicAdminSchema = z.object({
+  fullName: z.string().min(2, "Administrator name is required").max(120),
+  email: z.string().email("A valid email is required for the administrator"),
+  phone: phoneSchema,
+})
+
+export const doctorInputSchema = z.object({
+  fullName: z.string().min(2, "Doctor name is required").max(120),
+  email: z.string().email("A valid email is required for each doctor"),
+  phone: phoneSchema,
+  specialty: z.string().max(120).optional().or(z.literal("")),
+  degree: z.string().max(120).optional().or(z.literal("")),
+})
+
+export const receptionistInputSchema = z.object({
+  fullName: z.string().min(2, "Receptionist name is required").max(120),
+  email: z.string().email("A valid email is required for each receptionist"),
+  phone: phoneSchema,
+})
+
+export const branchInputSchema = z.object({
+  name: z.string().min(2, "Branch name is required").max(120),
+  code: z
+    .string()
+    .min(1, "Branch code is required")
+    .max(10)
+    .regex(/^[A-Za-z0-9_-]+$/, "Branch code can only contain letters, numbers, dashes and underscores"),
+  address: z.string().max(300).optional().or(z.literal("")),
+  city: z.string().max(120).optional().or(z.literal("")),
+  phone: phoneSchema,
+})
+
+// نفس قيم enum PaymentWorkflow الموجودة في السكيمة — من غير أي تغيير
+export const paymentWorkflowValues = ["PAY_BEFORE_VISIT", "PAY_AFTER_VISIT", "SPLIT_PAYMENT"] as const
+
+export const clinicSettingsInputSchema = z.object({
+  currency: z.string().min(2).max(8).default("EGP"),
+  timezone: z.string().min(3).max(60).default("Africa/Cairo"),
+  defaultAppointmentDuration: z.coerce.number().int().min(5).max(240).default(30),
+  paymentWorkflow: z.enum(paymentWorkflowValues).default("PAY_AFTER_VISIT"),
+  enableNotifications: z.boolean().default(true),
+})
+
+export const workingHourInputSchema = z.object({
+  dayOfWeek: z.coerce.number().int().min(0).max(6),
+  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Invalid start time"),
+  endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Invalid end time"),
+  isClosed: z.boolean().default(false),
+})
+
+export const clinicProvisioningSchema = z.object({
+  clinic: clinicInfoSchema,
+  planId: z.string().min(1, "Please select a subscription plan"),
+  billingCycle: z.enum(["MONTHLY", "YEARLY"]).default("MONTHLY"),
+  // استرشاداً بسلوك التسجيل الحالي (DEFAULT_TRIAL_DAYS = 7 في signup)
+  startWithTrial: z.boolean().default(false),
+  admin: clinicAdminSchema,
+  doctors: z.array(doctorInputSchema).max(20, "You can add up to 20 doctors").default([]),
+  receptionists: z.array(receptionistInputSchema).max(20, "You can add up to 20 receptionists").default([]),
+  branch: branchInputSchema,
+  settings: clinicSettingsInputSchema,
+  workingHours: z.array(workingHourInputSchema).max(7).optional(),
+  // تعيينات الفرع الأساسي (اختياري — لو فاضية بنعيّن الكل على الفرع الأساسي)
+  assignAllStaffToPrimaryBranch: z.boolean().default(true),
+})
+
+export type ClinicProvisioningInput = z.infer<typeof clinicProvisioningSchema>
+
+// Schema منفصل لتعديل بيانات العيادة (Edit Clinic من صفحة All Clinics)
+export const clinicUpdateSchema = z.object({
+  name: z.string().min(2, "Clinic name is required").max(120),
+  nameAr: z.string().max(120).optional().or(z.literal("")),
+  phone: phoneSchema,
+  address: z.string().max(300).optional().or(z.literal("")),
+})

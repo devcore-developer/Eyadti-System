@@ -136,7 +136,13 @@ export async function updatePatient(
 }
 
 // ─── Delete Patient ──────────────────────────────────
-export async function deletePatient(patientId: string): Promise<ActionResult> {
+// ✨ TASK 1 FIX: نفس إصلاح src/lib/actions/patients.ts (النسختين كانت
+// متطابقتين والاتنين بيرجعوا "Cannot delete patient." على أي خطأ FK).
+// دلوقتي: عدّ السجلات المرتبطة الحقيقية أولاً — الحذف النهائي للمريض
+// اللي مالوش أي سجلات بس، وغير كده رسالة واضحة + بديل الأرشفة.
+export async function deletePatient(
+  patientId: string
+): Promise<ActionResult<{ canHardDelete: boolean }>> {
   try {
     // ✅ مسموح للأدمين بس (والسوبر أدمن)
     const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
@@ -145,6 +151,50 @@ export async function deletePatient(patientId: string): Promise<ActionResult> {
       where: { id: patientId, clinicId: clinicId },
     })
     if (!existing) return { success: false, error: "Patient not found" }
+
+    // عدّ السجلات المرتبطة (نفس قائمة العلاقات في السكيمة)
+    const [
+      appointments,
+      visits,
+      prescriptions,
+      invoices,
+      payments,
+      labOrders,
+      labReports,
+      attachments,
+      bookings,
+      galleryItems,
+      allergies,
+      medicalHistory,
+      surgicalHistory,
+    ] = await Promise.all([
+      prisma.appointment.count({ where: { patientId } }),
+      prisma.visit.count({ where: { patientId } }),
+      prisma.prescription.count({ where: { patientId } }),
+      prisma.invoice.count({ where: { patientId } }),
+      prisma.payment.count({ where: { invoice: { patientId } } }),
+      prisma.labOrder.count({ where: { patientId } }),
+      prisma.labReport.count({ where: { patientId } }),
+      prisma.attachment.count({ where: { patientId } }),
+      prisma.booking.count({ where: { patientId } }),
+      prisma.galleryItem.count({ where: { patientId } }),
+      prisma.patientAllergy.count({ where: { patientId } }),
+      prisma.patientMedicalHistory.count({ where: { patientId } }),
+      prisma.patientSurgicalHistory.count({ where: { patientId } }),
+    ])
+
+    const total =
+      appointments + visits + prescriptions + invoices + payments + labOrders +
+      labReports + attachments + bookings + galleryItems + allergies +
+      medicalHistory + surgicalHistory
+
+    if (total > 0) {
+      return {
+        success: false,
+        error: "This patient has associated medical or financial records and cannot be permanently deleted. You can archive this patient instead.",
+        data: { canHardDelete: false },
+      }
+    }
 
     await prisma.patient.delete({
       where: { id: patientId },
@@ -160,10 +210,17 @@ export async function deletePatient(patientId: string): Promise<ActionResult> {
     })
   } catch (error: any) {
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    if (error?.code === "P2003") {
+      return {
+        success: false,
+        error: "This patient has associated medical or financial records and cannot be permanently deleted. You can archive this patient instead.",
+        data: { canHardDelete: false },
+      }
+    }
     console.error(error)
     return { success: false, error: "Cannot delete patient." }
   }
 
   revalidatePath("/patients")
-  return { success: true }
+  return { success: true, data: { canHardDelete: true } }
 }

@@ -10,12 +10,25 @@ import {
 } from "@/lib/validations/subscription";
 import { ActionResult } from "@/types";
 
+// ═══════════════════════════════════════════════════════
+// 🔒 SECURITY FIX (P0): الحماية القديمة كانت تسمح لأي ADMIN عيادة
+// (role === "ADMIN") إنه يإنشئ/يعدل/يمسح خطط أسعار المنصة كلها —
+// يعني مدير عيادة واحدة يقدر يغير أسعار وحدود كل العيادات!
+// الإصلاح: المسارات دي لـ SUPER_ADMIN بس (role === "SUPER_ADMIN"
+// وclinicId === null زي ما بييجي من الـ session في auth.ts).
+// ═══════════════════════════════════════════════════════
+function assertSuperAdmin(
+  sessionUser: { role: string; clinicId: string | null } | undefined | null
+): boolean {
+  return !!sessionUser && sessionUser.role === "SUPER_ADMIN" && sessionUser.clinicId === null;
+}
+
 export async function createPlan(
   formData: unknown
 ): Promise<ActionResult> {
   try {
     const session = await auth();
-    if (!session?.user || session.user.role !== "ADMIN") {
+    if (!assertSuperAdmin(session?.user)) {
       return { success: false, error: "Unauthorized" };
     }
 
@@ -72,7 +85,7 @@ export async function updatePlan(
 ): Promise<ActionResult> {
   try {
     const session = await auth();
-    if (!session?.user || session.user.role !== "ADMIN") {
+    if (!assertSuperAdmin(session?.user)) {
       return { success: false, error: "Unauthorized" };
     }
 
@@ -139,7 +152,7 @@ export async function archivePlan(
 ): Promise<ActionResult> {
   try {
     const session = await auth();
-    if (!session?.user || session.user.role !== "ADMIN") {
+    if (!assertSuperAdmin(session?.user)) {
       return { success: false, error: "Unauthorized" };
     }
 
@@ -180,7 +193,7 @@ export async function archivePlan(
 export async function deletePlan(id: string): Promise<ActionResult> {
   try {
     const session = await auth();
-    if (!session?.user || session.user.role !== "ADMIN") {
+    if (!assertSuperAdmin(session?.user)) {
       return { success: false, error: "Unauthorized" };
     }
 

@@ -1,0 +1,590 @@
+AUTOMATIC PROBLEM SCAN (first pass — heuristics, not a full review)
+======================================================================
+Generated: 2026-12-05T15:48:22.987Z
+
+[1] CONFIG CHECKS (things that should exist at the project root)
+----------------------------------------------------------------------
+  [OK]  package.json
+  [OK]  tsconfig.json
+  [OK]  prisma/schema.prisma
+  [OK]  middleware.ts (root or src/)
+  [OK]  next.config.*
+  [MISSING!]  .env.example
+  [OK]  README
+  [OK]  ESLint config
+  [MISSING!]  tests (*.test.* / *.spec.* / __tests__)
+  [MISSING!]  CI (.github/workflows)
+
+[2] DUPLICATE FILE NAMES (same basename in more than one place)
+----------------------------------------------------------------------
+  sw.js  (2 copies):
+      - android/app/src/main/assets/public/sw.js
+      - public/sw.js
+  workbox-f1770938.js  (2 copies):
+      - android/app/src/main/assets/public/workbox-f1770938.js
+      - public/workbox-f1770938.js
+  .gitignore  (4 copies):
+      - .gitignore
+      - android/.gitignore
+      - android/app/.gitignore
+      - evolution-api/.gitignore
+  readme.md  (4 copies):
+      - README.md
+      - evolution-api/.cursor/rules/README.md
+      - evolution-api/.husky/README.md
+      - evolution-api/README.md
+  docker-compose.yaml  (7 copies):
+      - evolution-api/Docker/kafka/docker-compose.yaml
+      - evolution-api/Docker/minio/docker-compose.yaml
+      - evolution-api/Docker/mysql/docker-compose.yaml
+      - evolution-api/Docker/postgres/docker-compose.yaml
+      - evolution-api/Docker/rabbitmq/docker-compose.yaml
+      - evolution-api/Docker/redis/docker-compose.yaml
+      - evolution-api/docker-compose.yaml
+  migration.sql  (88 copies):
+      - evolution-api/prisma/mysql-migrations/20240809105427_init/migration.sql
+      - evolution-api/prisma/mysql-migrations/20240813153900_add_unique_index_for_remoted_jid_and_instance_in_contacts/migration.sql
+      - evolution-api/prisma/mysql-migrations/20240814173138_add_ignore_jids_chatwoot/migration.sql
+      - evolution-api/prisma/mysql-migrations/20240814214314_integrations_unification/migration.sql
+      - evolution-api/prisma/mysql-migrations/20240821203259_add_postgres_migrations/migration.sql
+      - evolution-api/prisma/mysql-migrations/20240824162012_add_type_on_integration_sessions/migration.sql
+      - evolution-api/prisma/mysql-migrations/20240825131301_change_to_evolution_bot/migration.sql
+      - evolution-api/prisma/mysql-migrations/20241001172800_add_message_status/migration.sql
+      - evolution-api/prisma/mysql-migrations/20241108101333_fix_message_status_as_string/migration.sql
+      - evolution-api/prisma/mysql-migrations/20250214181954_add_wavoip_token_column/migration.sql
+      - evolution-api/prisma/mysql-migrations/20250225180031_add_nats_integration/migration.sql
+      - evolution-api/prisma/mysql-migrations/20250510035200_add_wavoip_token_to_settings_table/migration.sql
+      - evolution-api/prisma/mysql-migrations/20250514232744_add_n8n_table/migration.sql
+      - evolution-api/prisma/mysql-migrations/20250515211815_add_evoai_table/migration.sql
+      - evolution-api/prisma/mysql-migrations/20250516012152_remove_unique_atribute_for_file_name_in_media/migration.sql
+      - evolution-api/prisma/mysql-migrations/20250612155048_add_coluns_trypebot_tables/migration.sql
+      - evolution-api/prisma/mysql-migrations/20250613143000_add_lid_column_to_is_onwhatsapp/migration.sql
+      - evolution-api/prisma/mysql-migrations/20250918183910_add_kafka_integration/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240609181238_init/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240610144159_create_column_profile_name_instance/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240611125754_create_columns_whitelabel_chatwoot/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240611202817_create_columns_debounce_time_typebot/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240712144948_add_business_id_column_to_instances/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240712150256_create_templates_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240712155950_adjusts_in_templates_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240712162206_remove_templates_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240712223655_column_fallback_typebot/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240712230631_column_ignore_jids_typebot/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240713184337_add_media_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240718121437_add_openai_tables/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240718123923_adjusts_openai_tables/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240722173259_add_name_column_to_openai_creds/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240722173518_add_name_column_to_openai_creds/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240723152648_adjusts_in_column_openai_creds/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240723200254_add_webhookurl_on_message/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240725184147_create_template_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240725202651_add_webhook_url_template_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240725221646_modify_token_instance_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240729115127_modify_trigger_type_openai_typebot_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240729180347_modify_typebot_session_status_openai_typebot_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240730152156_create_dify_tables/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240801193907_add_column_speech_to_text_openai_setting_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240803163908_add_column_description_on_integrations_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240808210239_add_column_function_url_openaibot_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240811021156_add_chat_name_column/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240811183328_add_unique_index_for_remoted_jid_and_instance_in_contacts/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240813003116_make_label_unique_for_instance/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240814173033_add_ignore_jids_chatwoot/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240814202359_integrations_unification/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240817110155_add_trigger_type_advanced/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240819154941_add_context_to_integration_session/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240821120816_bot_id_integration_session/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240821171327_add_generic_bot_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240821194524_add_flowise_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240824161333_add_type_on_integration_sessions/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240825130616_change_to_evolution_bot/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240828140837_add_is_on_whatsapp_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240828141556_remove_name_column_from_on_whatsapp_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240830193533_changed_table_case/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20240906202019_add_headers_on_webhook_config/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20241001180457_add_message_status/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20241006130306_alter_status_on_message_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20241007164026_add_unread_messages_on_chat_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20241011085129_create_pusher_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20241011100803_split_messages_and_time_per_char_integrations/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20241017144950_create_index/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20250116001415_add_wavoip_token_to_settings_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20250225180031_add_nats_integration/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20250514232744_add_n8n_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20250515211815_add_evoai_table/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20250516012152_remove_unique_atribute_for_file_name_in_media/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20250612155048_add_coluns_trypebot_tables/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20250613143000_add_lid_column_to_is_onwhatsapp/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20250918182355_add_kafka_integration/migration.sql
+      - evolution-api/prisma/postgresql-migrations/20251122003044_add_chat_instance_remotejid_unique/migration.sql
+      - prisma/migrations/0_init/migration.sql
+      - prisma/migrations/20260522152505_add_medical_dictionary/migration.sql
+      - prisma/migrations/20260522154627_add_treatment_templates/migration.sql
+      - prisma/migrations/20260522171202_add_egyptian_drugs/migration.sql
+      - prisma/migrations/20260522172759_add_patient_attachments/migration.sql
+      - prisma/migrations/20260522182826_add_electronic_prescriptions/migration.sql
+      - prisma/migrations/20260523100720_add_clinic_settings_and_schedules/migration.sql
+      - prisma/migrations/20260523105321_add_notifications_and_reminders/migration.sql
+      - prisma/migrations/20260523160629_add_online_booking/migration.sql
+      - prisma/migrations/20260523204345_add_saas_plans_and_subscriptions/migration.sql
+      - prisma/migrations/20260524214013_add_audit_logs/migration.sql
+      - prisma/migrations/20260525144139_add_multi_branch_support/migration.sql
+      - prisma/migrations/20260527175659_init/migration.sql
+  migration_lock.toml  (3 copies):
+      - evolution-api/prisma/mysql-migrations/migration_lock.toml
+      - evolution-api/prisma/postgresql-migrations/migration_lock.toml
+      - prisma/migrations/migration_lock.toml
+  index.ts  (2 copies):
+      - evolution-api/src/exceptions/index.ts
+      - src/types/index.ts
+  agents.md  (2 copies):
+      - AGENTS.md
+      - evolution-api/AGENTS.md
+  claude.md  (2 copies):
+      - CLAUDE.md
+      - evolution-api/CLAUDE.md
+  package.json  (2 copies):
+      - evolution-api/package.json
+      - package.json
+  tsconfig.json  (2 copies):
+      - evolution-api/tsconfig.json
+      - tsconfig.json
+  admin.ts  (3 copies):
+      - src/actions/admin.ts
+      - src/lib/actions/admin.ts
+      - src/lib/validations/admin.ts
+  auth.ts  (3 copies):
+      - src/actions/auth.ts
+      - src/lib/auth.ts
+      - src/lib/validations/auth.ts
+  gallery.ts  (2 copies):
+      - src/actions/gallery.ts
+      - src/lib/validations/gallery.ts
+  invoices.ts  (2 copies):
+      - src/actions/invoices.ts
+      - src/lib/actions/invoices.ts
+  patients.ts  (3 copies):
+      - src/actions/patients.ts
+      - src/lib/actions/patients.ts
+      - src/lib/permissions/patients.ts
+  subscription.ts  (4 copies):
+      - src/actions/subscription.ts
+      - src/lib/services/subscription.ts
+      - src/lib/validations/subscription.ts
+      - src/types/subscription.ts
+  page.tsx  (81 copies):
+      - src/app/(auth)/forgot-password/page.tsx
+      - src/app/(auth)/login/page.tsx
+      - src/app/(auth)/reset-password/page.tsx
+      - src/app/(auth)/signup/page.tsx
+      - src/app/(dashboard)/admin/activation-codes/page.tsx
+      - src/app/(dashboard)/admin/audit-logs/page.tsx
+      - src/app/(dashboard)/admin/plans/edit/[id]/page.tsx
+      - src/app/(dashboard)/admin/plans/new/page.tsx
+      - src/app/(dashboard)/admin/plans/page.tsx
+      - src/app/(dashboard)/admin/settings/page.tsx
+      - src/app/(dashboard)/admin/users/edit/[id]/page.tsx
+      - src/app/(dashboard)/admin/users/new/page.tsx
+      - src/app/(dashboard)/admin/users/page.tsx
+      - src/app/(dashboard)/appointments/[id]/page.tsx
+      - src/app/(dashboard)/appointments/edit/[id]/page.tsx
+      - src/app/(dashboard)/appointments/new/page.tsx
+      - src/app/(dashboard)/appointments/online/page.tsx
+      - src/app/(dashboard)/appointments/page.tsx
+      - src/app/(dashboard)/dashboard/[id]/page.tsx
+      - src/app/(dashboard)/dashboard/new/page.tsx
+      - src/app/(dashboard)/dashboard/page.tsx
+      - src/app/(dashboard)/doctor-attendance/page.tsx
+      - src/app/(dashboard)/invoices/[id]/page.tsx
+      - src/app/(dashboard)/invoices/new/page.tsx
+      - src/app/(dashboard)/invoices/page.tsx
+      - src/app/(dashboard)/laboratory/billing/page.tsx
+      - src/app/(dashboard)/laboratory/orders/[id]/page.tsx
+      - src/app/(dashboard)/laboratory/orders/[id]/results/page.tsx
+      - src/app/(dashboard)/laboratory/orders/new/page.tsx
+      - src/app/(dashboard)/laboratory/orders/page.tsx
+      - src/app/(dashboard)/laboratory/page.tsx
+      - src/app/(dashboard)/laboratory/reports/[id]/page.tsx
+      - src/app/(dashboard)/laboratory/reports/page.tsx
+      - src/app/(dashboard)/laboratory/settings/page.tsx
+      - src/app/(dashboard)/laboratory/tests/[id]/edit/page.tsx
+      - src/app/(dashboard)/laboratory/tests/[id]/page.tsx
+      - src/app/(dashboard)/laboratory/tests/new/page.tsx
+      - src/app/(dashboard)/laboratory/tests/page.tsx
+      - src/app/(dashboard)/notifications/page.tsx
+      - src/app/(dashboard)/patients/[id]/attachments/page.tsx
+      - src/app/(dashboard)/patients/[id]/edit/page.tsx
+      - src/app/(dashboard)/patients/[id]/page.tsx
+      - src/app/(dashboard)/patients/[id]/prescriptions/[prescriptionId]/edit/page.tsx
+      - src/app/(dashboard)/patients/[id]/prescriptions/[prescriptionId]/page.tsx
+      - src/app/(dashboard)/patients/[id]/prescriptions/[prescriptionId]/print/page.tsx
+      - src/app/(dashboard)/patients/[id]/prescriptions/new/page.tsx
+      - src/app/(dashboard)/patients/[id]/prescriptions/page.tsx
+      - src/app/(dashboard)/patients/[id]/visits/[visitId]/edit/page.tsx
+      - src/app/(dashboard)/patients/[id]/visits/[visitId]/page.tsx
+      - src/app/(dashboard)/patients/[id]/visits/new/page.tsx
+      - src/app/(dashboard)/patients/[id]/visits/page.tsx
+      - src/app/(dashboard)/patients/edit/[id]/page.tsx
+      - src/app/(dashboard)/patients/new/page.tsx
+      - src/app/(dashboard)/patients/page.tsx
+      - src/app/(dashboard)/reception/new/page.tsx
+      - src/app/(dashboard)/settings/billing/page.tsx
+      - src/app/(dashboard)/settings/branches/edit/[id]/page.tsx
+      - src/app/(dashboard)/settings/branches/new/page.tsx
+      - src/app/(dashboard)/settings/branches/page.tsx
+      - src/app/(dashboard)/settings/clinics/page.tsx
+      - src/app/(dashboard)/settings/notifications/page.tsx
+      - src/app/(dashboard)/settings/page.tsx
+      - src/app/(dashboard)/settings/subscriptions/page.tsx
+      - src/app/(dashboard)/super-admin/announcements/page.tsx
+      - src/app/(dashboard)/super-admin/audit-logs/page.tsx
+      - src/app/(dashboard)/super-admin/billing/page.tsx
+      - src/app/(dashboard)/super-admin/clinics/[id]/page.tsx
+      - src/app/(dashboard)/super-admin/clinics/page.tsx
+      - src/app/(dashboard)/super-admin/features/page.tsx
+      - src/app/(dashboard)/super-admin/page.tsx
+      - src/app/(dashboard)/super-admin/system-health/page.tsx
+      - src/app/(dashboard)/super-admin/testimonials/page.tsx
+      - src/app/(dashboard)/waiting-room/page.tsx
+      - src/app/(landing)/pricing/page.tsx
+      - src/app/(landing)/privacy/page.tsx
+      - src/app/(landing)/terms/page.tsx
+      - src/app/book/[slug]/page.tsx
+      - src/app/book/confirmation/[appointmentId]/page.tsx
+      - src/app/book/page.tsx
+      - src/app/page.tsx
+      - src/app/suspended/page.tsx
+  layout.tsx  (6 copies):
+      - src/app/(auth)/layout.tsx
+      - src/app/(dashboard)/laboratory/layout.tsx
+      - src/app/(dashboard)/layout.tsx
+      - src/app/book/[slug]/layout.tsx
+      - src/app/book/layout.tsx
+      - src/app/layout.tsx
+  audit-logs-client.tsx  (2 copies):
+      - src/app/(dashboard)/admin/audit-logs/audit-logs-client.tsx
+      - src/app/(dashboard)/super-admin/audit-logs/audit-logs-client.tsx
+  loading.tsx  (3 copies):
+      - src/app/(dashboard)/appointments/loading.tsx
+      - src/app/(dashboard)/invoices/loading.tsx
+      - src/app/(dashboard)/patients/loading.tsx
+  patient-table.tsx  (2 copies):
+      - src/app/(dashboard)/patients/patient-table.tsx
+      - src/components/patients/patient-table.tsx
+  route.ts  (15 copies):
+      - src/app/api/allergies/search/route.ts
+      - src/app/api/auth/[...nextauth]/route.ts
+      - src/app/api/auth/forgot-password/route.ts
+      - src/app/api/auth/reset-password/route.ts
+      - src/app/api/complaints/search/route.ts
+      - src/app/api/diagnoses/search/route.ts
+      - src/app/api/gallery/route.ts
+      - src/app/api/medications/search/route.ts
+      - src/app/api/super-admin/export/route.ts
+      - src/app/api/super-admin/notifications/route.ts
+      - src/app/api/super-admin/testimonials/route.ts
+      - src/app/api/surgeries/search/route.ts
+      - src/app/api/testimonials/route.ts
+      - src/app/api/upload/route.ts
+      - src/app/api/webhooks/ultramsg/route.ts
+  billing-overview.tsx  (2 copies):
+      - src/components/billing/billing-overview.tsx
+      - src/components/invoices/billing-overview.tsx
+  feature-gate-banner.tsx  (2 copies):
+      - src/components/billing/feature-gate-banner.tsx
+      - src/components/invoices/feature-gate-banner.tsx
+  subscription-badge.tsx  (2 copies):
+      - src/components/billing/subscription-badge.tsx
+      - src/components/invoices/subscription-badge.tsx
+  usage-progress.tsx  (2 copies):
+      - src/components/billing/usage-progress.tsx
+      - src/components/invoices/usage-progress.tsx
+  print-button.tsx  (2 copies):
+      - src/components/invoices/print-button.tsx
+      - src/components/laboratory/print-button.tsx
+  attachments.ts  (2 copies):
+      - src/lib/actions/attachments.ts
+      - src/lib/utils/attachments.ts
+  audit.ts  (3 copies):
+      - src/lib/actions/audit.ts
+      - src/lib/services/audit.ts
+      - src/types/audit.ts
+  billing.ts  (2 copies):
+      - src/lib/actions/billing.ts
+      - src/lib/queries/billing.ts
+  booking.ts  (2 copies):
+      - src/lib/actions/booking.ts
+      - src/lib/validations/booking.ts
+  laboratory.ts  (3 copies):
+      - src/lib/actions/laboratory.ts
+      - src/lib/validations/laboratory.ts
+      - src/types/laboratory.ts
+  notifications.ts  (2 copies):
+      - src/lib/actions/notifications.ts
+      - src/lib/validations/notifications.ts
+  saas.ts  (2 copies):
+      - src/lib/actions/saas.ts
+      - src/lib/validations/saas.ts
+  settings.ts  (2 copies):
+      - src/lib/actions/settings.ts
+      - src/lib/validations/settings.ts
+  branch.ts  (2 copies):
+      - src/lib/validations/branch.ts
+      - src/types/branch.ts
+
+[3] FILES OVER 400 LINES (split candidates)
+----------------------------------------------------------------------
+    5122 lines  evolution-api/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+    2714 lines  evolution-api/src/api/integrations/chatbot/chatwoot/services/chatwoot.service.ts
+    1771 lines  evolution-api/src/api/integrations/channel/meta/whatsapp.business.service.ts
+    1523 lines  src/lib/actions/super-admin.ts
+    1482 lines  prisma/schema.prisma
+    1321 lines  evolution-api/CHANGELOG.md
+    1022 lines  evolution-api/src/api/integrations/chatbot/typebot/services/typebot.service.ts
+     950 lines  evolution-api/src/api/integrations/chatbot/base-chatbot.controller.ts
+     910 lines  evolution-api/src/config/env.config.ts
+     888 lines  evolution-api/src/api/integrations/channel/evolution/evolution.channel.service.ts
+     855 lines  evolution-api/src/api/services/channel.service.ts
+     826 lines  src/lib/actions/payment-workflow.ts
+     819 lines  src/lib/actions/booking.ts
+     763 lines  evolution-api/prisma/postgresql-schema.prisma
+     763 lines  evolution-api/prisma/psql_bouncer-schema.prisma
+     758 lines  src/lib/actions/admin.ts
+     757 lines  evolution-api/prisma/mysql-schema.prisma
+     734 lines  evolution-api/src/api/integrations/chatbot/openai/services/openai.service.ts
+     694 lines  src/components/super-admin/dashboard.tsx
+     668 lines  src/components/booking/booking-wizard.tsx
+     624 lines  src/lib/actions/visits.ts
+     588 lines  evolution-api/prisma/mysql-migrations/20240809105427_init/migration.sql
+     579 lines  evolution-api/src/api/integrations/chatbot/chatwoot/utils/chatwoot-import-helper.ts
+     577 lines  evolution-api/Extras/chatwoot/criador_de_inbox.json
+     540 lines  src/app/(dashboard)/dashboard/mobile-dashboard.tsx
+     517 lines  prisma/seed.ts
+     510 lines  src/components/appointments/appointment-detail-drawer.tsx
+     505 lines  src/components/waiting-room/complete-visit-dialog.tsx
+     490 lines  collect-project.mjs
+     482 lines  evolution-api/src/api/integrations/chatbot/openai/controllers/openai.controller.ts
+     477 lines  evolution-api/src/api/controllers/instance.controller.ts
+     456 lines  evolution-api/Extras/chatwoot/criador_de_empresas.json
+     456 lines  src/components/patients/patient-history-section.tsx
+     449 lines  evolution-api/src/validate/message.schema.ts
+     448 lines  evolution-api/src/api/services/monitor.service.ts
+     447 lines  src/lib/actions/laboratory.ts
+     438 lines  src/components/appointments/pre-visit-payment-dialog.tsx
+     434 lines  src/app/(dashboard)/super-admin/testimonials/page.tsx
+     431 lines  evolution-api/src/api/integrations/event/rabbitmq/rabbitmq.controller.ts
+     419 lines  evolution-api/src/api/integrations/chatbot/base-chatbot.service.ts
+     416 lines  evolution-api/src/api/integrations/event/kafka/kafka.controller.ts
+     414 lines  src/components/admin/plan-form.tsx
+     403 lines  evolution-api/.env.example
+
+[4] TypeScript "any" usage — total: 834
+----------------------------------------------------------------------
+     72  evolution-api/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+     50  evolution-api/src/api/integrations/channel/meta/whatsapp.business.service.ts
+     42  evolution-api/src/api/integrations/chatbot/chatwoot/services/chatwoot.service.ts
+     23  evolution-api/src/api/integrations/chatbot/typebot/services/typebot.service.ts
+     21  src/app/(dashboard)/dashboard/mobile-dashboard.tsx
+     20  evolution-api/src/api/integrations/chatbot/openai/services/openai.service.ts
+     19  evolution-api/src/api/integrations/channel/evolution/evolution.channel.service.ts
+     17  evolution-api/src/api/integrations/chatbot/base-chatbot.service.ts
+     16  src/lib/actions/payment-workflow.ts
+     14  evolution-api/src/api/integrations/chatbot/chatbot.controller.ts
+
+[5] console.log — total: 190
+----------------------------------------------------------------------
+     31  prisma/seed.ts
+     24  src/lib/actions/booking.ts
+     21  collect-project.mjs
+     17  evolution-api/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+     15  evolution-api/src/api/integrations/channel/whatsapp/voiceCalls/useVoiceCallsBaileys.ts
+     12  seed.js
+     11  src/components/booking/booking-wizard.tsx
+      9  seed-from-csv.mjs
+      7  fix.ts
+      6  src/lib/email.ts
+
+[6] TODO / FIXME / HACK — total: 16
+----------------------------------------------------------------------
+      8  collect-project.mjs
+      3  evolution-api/src/utils/onWhatsappCache.ts
+      1  evolution-api/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+      1  evolution-api/src/api/routes/chat.router.ts
+      1  evolution-api/src/api/routes/sendMessage.router.ts
+      1  src/app/api/webhooks/ultramsg/route.ts
+      1  src/lib/notifications/providers/email-provider.ts
+
+[7] @ts-ignore / @ts-nocheck / @ts-expect-error — total: 5
+----------------------------------------------------------------------
+      3  collect-project.mjs
+      1  evolution-api/src/utils/use-multi-file-auth-state-provider-files.ts
+      1  evolution-api/src/utils/use-multi-file-auth-state-redis-db.ts
+
+[8] Empty catch blocks — total: 17   (errors being swallowed)
+----------------------------------------------------------------------
+      8  android/app/src/main/assets/public/workbox-f1770938.js
+      8  public/workbox-f1770938.js
+      1  src/components/theme-script.tsx
+
+[9] Security-sensitive patterns
+----------------------------------------------------------------------
+  dangerouslySetInnerHTML: 2
+  eval():                  1
+  http:// (non-localhost): 8
+         3  evolution-api/LICENSE
+         2  evolution-api/src/api/provider/sessions.ts
+         1  evolution-api/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+         1  evolution-api/src/utils/use-multi-file-auth-state-provider-files.ts
+         1  collect-project.mjs
+  files using localStorage: 3
+      - src/components/billing/subscription-guard.tsx
+      - src/components/providers.tsx
+      - src/components/theme-script.tsx
+
+[10] environment variables referenced in code (names only — values are NOT collected)
+----------------------------------------------------------------------
+  AUTHENTICATION_API_KEY
+  AUTH_SECRET
+  CHATWOOT_BOT_CONTACT
+  CHATWOOT_IMPORT_DATABASE_CONNECTION_URI
+  CHATWOOT_MESSAGE_DELETE
+  CHATWOOT_MESSAGE_READ
+  CLOUDINARY_API_KEY
+  CLOUDINARY_API_SECRET
+  CLOUDINARY_CLOUD_NAME
+  CORS_METHODS
+  CORS_ORIGIN
+  DATABASE_CONNECTION_CLIENT_NAME
+  DATABASE_CONNECTION_URI
+  DATABASE_PROVIDER
+  DATABASE_URL
+  DEL_INSTANCE
+  DEL_TEMP_INSTANCES
+  EVOLUTION_API_KEY
+  EVOLUTION_API_URL
+  NATS_URI
+  NEXTAUTH_SECRET
+  NEXTAUTH_URL
+  NEXT_PUBLIC_APP_URL
+  NODE_ENV
+  PROVIDER_HOST
+  QRCODE_COLOR
+  QRCODE_LIMIT
+  RABBITMQ_FRAME_MAX
+  RABBITMQ_URI
+  RESEND_API_KEY
+  RESEND_FROM_EMAIL
+  SERVER_PORT
+  SERVER_TYPE
+  SERVER_URL
+  SMS_API_KEY
+  SMS_API_URL
+  SMS_SENDER_ID
+  SQS_ACCESS_KEY_ID
+  SQS_ACCOUNT_ID
+  SQS_MAX_PAYLOAD_SIZE
+  SQS_REGION
+  SQS_SECRET_ACCESS_KEY
+  WA_BUSINESS_LANGUAGE
+  WA_BUSINESS_TOKEN_WEBHOOK
+  WA_BUSINESS_URL
+  WA_BUSINESS_VERSION
+
+[11] MONEY / BILLING FILES — Prisma $transaction usage
+----------------------------------------------------------------------
+  [NO $transaction FOUND!]  src/actions/invoices.ts (162 lines)
+  [NO $transaction FOUND!]  src/actions/subscription.ts (6 lines)
+  [NO $transaction FOUND!]  src/actions/visit-billing.ts (68 lines)
+  [NO $transaction FOUND!]  src/lib/actions/billing.ts (79 lines)
+  [uses $transaction]  src/lib/actions/invoices.ts (238 lines)
+  [uses $transaction]  src/lib/actions/payment-workflow.ts (826 lines)
+  [NO $transaction FOUND!]  src/lib/actions/subscriptions.ts (180 lines)
+
+[12] WEBHOOK ROUTES — secret/signature verification
+----------------------------------------------------------------------
+  [!! NO secret/signature keywords found — MUST VERIFY]  src/app/api/webhooks/ultramsg/route.ts
+
+[13] UPLOAD ROUTE — safety keywords found
+----------------------------------------------------------------------
+  src/app/api/upload/route.ts
+      keywords: size
+
+[14] PASSWORD HASHING
+----------------------------------------------------------------------
+  src/lib/password.ts
+      algorithm detected: bcryptjs
+
+[15] DATA ACCESS — heaviest Prisma users (findMany calls)
+----------------------------------------------------------------------
+    26 findMany  src/lib/actions/super-admin.ts
+    16 findMany  src/lib/actions/medical-dictionary.ts
+    11 findMany  evolution-api/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+    10 findMany  src/lib/actions/admin.ts
+     8 findMany  src/lib/queries/dashboard.ts
+     7 findMany  src/lib/actions/booking.ts
+     6 findMany  src/app/(dashboard)/invoices/page.tsx
+     5 findMany  evolution-api/src/utils/findBotByTrigger.ts
+     5 findMany  src/lib/actions/visits.ts
+     4 findMany  src/app/(dashboard)/doctor-attendance/page.tsx
+
+[16] package.json — scripts & dependencies
+----------------------------------------------------------------------
+scripts:
+  dev: next dev --webpack
+  build: prisma generate && next build --webpack
+  start: next start
+  lint: next lint
+
+dependencies (50):
+  @auth/prisma-adapter: ^2.11.2
+  @base-ui/react: ^1.5.0
+  @capacitor/android: ^8.4.0
+  @capacitor/cli: ^8.4.0
+  @capacitor/core: ^8.4.0
+  @ducanh2912/next-pwa: ^10.2.9
+  @hookform/resolvers: ^5.2.2
+  @prisma/adapter-pg: ^7.8.0
+  @prisma/client: ^7.8.0
+  @radix-ui/react-dialog: ^1.1.15
+  @react-pdf/renderer: ^4.5.1
+  bcryptjs: ^3.0.3
+  class-variance-authority: ^0.7.1
+  cloudinary: ^2.10.0
+  clsx: ^2.1.1
+  csv-parse: ^7.0.2
+  csv-parser: ^3.2.1
+  date-fns: ^4.3.0
+  dotenv: ^17.4.2
+  framer-motion: ^12.40.0
+  html-to-image: ^1.11.13
+  html2canvas: ^1.4.1
+  lucide-react: ^1.17.0
+  next: 16.2.6
+  next-auth: ^5.0.0-beta.31
+  next-cloudinary: ^6.17.5
+  next-themes: ^0.4.6
+  pg: ^8.22.0
+  prisma: ^7.8.0
+  react: 19.2.4
+  react-dom: 19.2.4
+  react-hook-form: ^7.76.0
+  recharts: ^3.8.1
+  resend: ^6.19.0
+  shadcn: ^4.8.0
+  sonner: ^2.0.7
+  tailwind-merge: ^3.6.0
+  tw-animate-css: ^1.4.0
+  zod: ^4.4.3
+  @tailwindcss/postcss: ^4
+  @types/bcryptjs: ^2.4.6
+  @types/node: ^20
+  @types/react: ^19
+  @types/react-dom: ^19
+  eslint: ^9
+  eslint-config-next: 16.2.6
+  tailwindcss: ^4
+  ts-node: ^10.9.2
+  tsx: ^4.22.3
+  typescript: ^5
+
+NOTE: this scan is heuristic. The real review happens when the assistant reads bundle-XX.txt files.

@@ -33,9 +33,18 @@ export default async function PatientsPage({
   const gender = typeof params.gender === "string" ? params.gender.trim() : ""
   const sort = typeof params.sort === "string" ? params.sort.trim() : "desc"
 
+  // ✨ TASK 1: عرض المرضى النشطين افتراضيًا، ويمكن عرض المؤرشفين
+  // (متاح للـ ADMIN و SUPER_ADMIN فقط — الدكتور والريسبشن النشطين بس)
+  const canViewArchived = session.user.role === "SUPER_ADMIN" || session.user.role === "ADMIN"
+  const rawStatus = typeof params.status === "string" ? params.status.trim() : ""
+  const status = canViewArchived && rawStatus === "archived" ? "archived" : "active"
+  const archivedFilter = status === "archived" ? { not: null } : null
+
   // ── Base WHERE clause ──────────────────────────────
   const baseWhere: any = {
     clinicId: session.user.clinicId,
+    // ✨ TASK 1: الفلترة بالأرشفة — archivedAt: null للنشطين
+    ...(archivedFilter && { archivedAt: archivedFilter }),
     ...(search && {
       OR: [
         { fullName: { contains: search, mode: "insensitive" as const } },
@@ -53,6 +62,7 @@ export default async function PatientsPage({
     const doctorPatients = await prisma.patient.findMany({
       where: {
         clinicId: session.user.clinicId,
+        ...(archivedFilter && { archivedAt: archivedFilter }),
         OR: [
           {
             visits: {
@@ -82,10 +92,11 @@ export default async function PatientsPage({
       select: { id: true },
     })
 
-    const patientIds = doctorPatients.map((p) => p.id)
+    const patientIds = doctorPatients.map((p: { id: string }) => p.id)
     where = {
       id: { in: patientIds },
       clinicId: session.user.clinicId,
+      ...(archivedFilter && { archivedAt: archivedFilter }),
     }
   }
 
@@ -105,6 +116,8 @@ export default async function PatientsPage({
         dateOfBirth: true,
         gender: true,
         createdAt: true,
+        // ✨ TASK 1: عشان نعرض حالة الأرشفة في الجدول
+        archivedAt: true,
       },
     }),
     prisma.patient.count({ where }),
@@ -119,6 +132,7 @@ export default async function PatientsPage({
   if (search) serializableParams.search = search
   if (gender) serializableParams.gender = gender
   if (sort && sort !== "desc") serializableParams.sort = sort
+  if (status === "archived") serializableParams.status = status
   if (page > 1) serializableParams.page = String(page)
 
   return (
@@ -131,7 +145,7 @@ export default async function PatientsPage({
           <Suspense fallback={<div className="h-10 w-full bg-muted/50 rounded-xl animate-pulse" />}>
             <PatientSearch />
           </Suspense>
-          {showCreate && (
+          {showCreate && status === "active" && (
             <Link href="/patients/new" className="shrink-0">
               <Button className="gap-2 rounded-xl h-10 shadow-[0_4px_12px_rgba(107,156,255,0.20)] hover:-translate-y-0.5 hover:shadow-xl transition-all duration-200">
                 <UserPlus className="h-4 w-4" /> 
@@ -141,7 +155,7 @@ export default async function PatientsPage({
           )}
         </div>
         <div className="flex items-center">
-          <PatientFilters />
+          <PatientFilters canViewArchived={canViewArchived} />
         </div>
       </div>
 
@@ -149,6 +163,7 @@ export default async function PatientsPage({
         <PatientTable
           patients={patients}
           role={session.user.role}
+          status={status}
           currentPage={page}
           totalPages={totalPages}
           searchParams={serializableParams}

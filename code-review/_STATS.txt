@@ -1,0 +1,105 @@
+STATISTICS
+============================================================
+files collected: 815
+total lines: 104097
+total size: 3.91 MB
+
+TOP 40 LARGEST FILES (candidates for splitting / refactoring)
+------------------------------------------------------------
+  5122 lines  evolution-api/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+  2714 lines  evolution-api/src/api/integrations/chatbot/chatwoot/services/chatwoot.service.ts
+  1771 lines  evolution-api/src/api/integrations/channel/meta/whatsapp.business.service.ts
+  1523 lines  src/lib/actions/super-admin.ts
+  1482 lines  prisma/schema.prisma
+  1321 lines  evolution-api/CHANGELOG.md
+  1022 lines  evolution-api/src/api/integrations/chatbot/typebot/services/typebot.service.ts
+   950 lines  evolution-api/src/api/integrations/chatbot/base-chatbot.controller.ts
+   910 lines  evolution-api/src/config/env.config.ts
+   888 lines  evolution-api/src/api/integrations/channel/evolution/evolution.channel.service.ts
+   855 lines  evolution-api/src/api/services/channel.service.ts
+   826 lines  src/lib/actions/payment-workflow.ts
+   819 lines  src/lib/actions/booking.ts
+   763 lines  evolution-api/prisma/postgresql-schema.prisma
+   763 lines  evolution-api/prisma/psql_bouncer-schema.prisma
+   758 lines  src/lib/actions/admin.ts
+   757 lines  evolution-api/prisma/mysql-schema.prisma
+   734 lines  evolution-api/src/api/integrations/chatbot/openai/services/openai.service.ts
+   694 lines  src/components/super-admin/dashboard.tsx
+   668 lines  src/components/booking/booking-wizard.tsx
+   624 lines  src/lib/actions/visits.ts
+   588 lines  evolution-api/prisma/mysql-migrations/20240809105427_init/migration.sql
+   579 lines  evolution-api/src/api/integrations/chatbot/chatwoot/utils/chatwoot-import-helper.ts
+   577 lines  evolution-api/Extras/chatwoot/criador_de_inbox.json
+   540 lines  src/app/(dashboard)/dashboard/mobile-dashboard.tsx
+   517 lines  prisma/seed.ts
+   510 lines  src/components/appointments/appointment-detail-drawer.tsx
+   505 lines  src/components/waiting-room/complete-visit-dialog.tsx
+   490 lines  collect-project.mjs
+   482 lines  evolution-api/src/api/integrations/chatbot/openai/controllers/openai.controller.ts
+   477 lines  evolution-api/src/api/controllers/instance.controller.ts
+   456 lines  evolution-api/Extras/chatwoot/criador_de_empresas.json
+   456 lines  src/components/patients/patient-history-section.tsx
+   449 lines  evolution-api/src/validate/message.schema.ts
+   448 lines  evolution-api/src/api/services/monitor.service.ts
+   447 lines  src/lib/actions/laboratory.ts
+   438 lines  src/components/appointments/pre-visit-payment-dialog.tsx
+   434 lines  src/app/(dashboard)/super-admin/testimonials/page.tsx
+   431 lines  evolution-api/src/api/integrations/event/rabbitmq/rabbitmq.controller.ts
+   419 lines  evolution-api/src/api/integrations/chatbot/base-chatbot.service.ts
+
+FOLDER TOTALS (top-level/2-level, by lines)
+------------------------------------------------------------
+  32758 lines   191 files  evolution-api/src
+  26978 lines   224 files  src/components
+  12376 lines    75 files  src/lib
+  11866 lines   124 files  src/app
+   6487 lines    80 files  evolution-api/prisma
+   1732 lines     9 files  src/actions
+   1482 lines     1 files  prisma/schema.prisma
+   1414 lines    22 files  (root)
+   1321 lines     1 files  evolution-api/CHANGELOG.md
+   1274 lines     3 files  evolution-api/Extras
+   1162 lines    14 files  prisma/migrations
+    841 lines    12 files  evolution-api/.github
+    517 lines     1 files  prisma/seed.ts
+    418 lines    10 files  evolution-api/Docker
+    403 lines     1 files  evolution-api/.env.example
+    355 lines     1 files  evolution-api/AGENTS.md
+    306 lines     6 files  src/types
+    286 lines     2 files  evolution-api/.cursor
+    224 lines     1 files  evolution-api/README.md
+    223 lines     1 files  evolution-api/CLAUDE.md
+    208 lines     1 files  evolution-api/LICENSE
+    158 lines     1 files  evolution-api/package.json
+    150 lines     1 files  evolution-api/local_install.sh
+    108 lines     1 files  prisma/seed-plans.ts
+    104 lines     4 files  src/hooks
+    101 lines     1 files  android/.gitignore
+    101 lines     1 files  evolution-api/TRADEMARKS.md
+     88 lines     1 files  evolution-api/CONTRIBUTING.md
+     84 lines     1 files  evolution-api/docker-compose.yaml
+     70 lines     1 files  docs/PHASE_22A_DESIGN_SYSTEM.md
+     68 lines     1 files  evolution-api/SECURITY.md
+     60 lines     1 files  evolution-api/Dockerfile
+     52 lines     1 files  evolution-api/runWithProvider.js
+     51 lines     1 files  evolution-api/.husky
+     48 lines     1 files  evolution-api/.gitignore
+     39 lines     1 files  evolution-api/.eslintrc.js
+     37 lines     1 files  evolution-api/tsconfig.json
+     35 lines     1 files  evolution-api/docker-compose.dev.yaml
+     34 lines     1 files  evolution-api/commitlint.config.js
+     30 lines     8 files  android/app
+     20 lines     1 files  evolution-api/tsup.config.ts
+     12 lines     1 files  evolution-api/.prettierrc.js
+      8 lines     1 files  evolution-api/manager_install.sh
+      6 lines     1 files  evolution-api/.dockerignore
+      1 lines     1 files  public/sw.js
+      1 lines     1 files  public/workbox-f1770938.js
+
+CLIENT COMPONENTS ("use client")
+------------------------------------------------------------
+total: 188 of 815 files
+   163  src/components
+    22  src/app
+     2  src/hooks
+     1  src/lib

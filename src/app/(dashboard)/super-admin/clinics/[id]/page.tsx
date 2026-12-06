@@ -1,4 +1,5 @@
 import { getClinicDetails, impersonateClinic, getClinicHistory } from "@/lib/actions/super-admin"
+import { getClinicProvisioningSummary } from "@/lib/actions/clinic-provisioning"
 import { auth } from "@/lib/auth"
 import { redirect, notFound } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -7,32 +8,73 @@ import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { ClinicLifecycleActions } from "@/components/super-admin/clinic-lifecycle-actions"
 import { LaboratoryToggle } from "@/components/super-admin/laboratory-toggle"
+import { InvitationStatus } from "@/components/super-admin/invitation-status"
 import { 
   Building2, Users, Calendar, FileText, Activity, MapPin, ArrowLeft, 
-  ShieldCheck, UserCircle, Clock, CreditCard, History, FlaskConical
+  ShieldCheck, UserCircle, Clock, CreditCard, History, FlaskConical, PartyPopper
 } from "lucide-react"
 import { formatDistanceToNow, format, differenceInDays } from "date-fns"
 import Link from "next/link"
 import { cn } from "@/lib/utils"
 
-export default async function ClinicDetailsPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ClinicDetailsPage({ params, searchParams }: { 
+  params: Promise<{ id: string }>,
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+}) {
   const { id } = await params
+  const search = await searchParams
   const session = await auth()
   
   if (!session?.user || session.user.role !== "SUPER_ADMIN") redirect("/dashboard")
 
-  const [clinic, history] = await Promise.all([
+  // ✨ TASK 2: summary الحسابات والدعوات (للـ Staff section وبانر النجاح)
+  const [clinic, history, summary] = await Promise.all([
     getClinicDetails(id),
-    getClinicHistory(id)
+    getClinicHistory(id),
+    getClinicProvisioningSummary(id),
   ])
 
   if (!clinic) return notFound()
+
+  // ✨ TASK 2: بانر النجاح بعد الإنشاء (?created=1 من المعالج)
+  const justCreated = search?.created === "1"
 
   const subStatus = clinic.subscription?.status || "INACTIVE"
   const daysLeft = clinic.subscription?.endDate ? differenceInDays(new Date(clinic.subscription.endDate), new Date()) : null
 
   return (
     <div className="p-6 md:p-8 space-y-6 max-w-[1600px] mx-auto">
+      {/* ✨ TASK 2: Success banner after provisioning */}
+      {justCreated && summary && (
+        <Card className="premium-card border-none border-[#6BCB77]/30">
+          <CardContent className="p-5">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-[#6BCB77]/10 shrink-0">
+                <PartyPopper className="h-5 w-5 text-[#6BCB77]" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-lg font-bold text-foreground">Clinic Successfully Created</p>
+                <p className="text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">{summary.clinic.name}</span> is ready — Clinic ID{" "}
+                  <span className="font-mono text-xs">{summary.clinic.id}</span>, slug{" "}
+                  <span className="font-mono text-xs">{summary.clinic.slug}</span>, plan{" "}
+                  <span className="font-medium text-foreground">{summary.plan?.name || "None"}</span>
+                  {summary.branches.length > 0 && (
+                    <> • Primary branch: <span className="font-medium text-foreground">{summary.branches[0].name}</span></>
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {summary.accounts.filter((a) => a.activated).length}/{summary.accounts.length} account(s) activated.{" "}
+                  {summary.emailConfigured
+                    ? "Invitations were sent by email — statuses are listed below."
+                    : "Email is not configured — use “Resend” below to generate shareable invitation links."}
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -94,8 +136,8 @@ export default async function ClinicDetailsPage({ params }: { params: Promise<{ 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
           
-          {/* Lifecycle Management Card */}
-          <Card className="premium-card border-none">
+          {/* Lifecycle Management Card — ✨ TASK 2: anchor للملاحة من All Clinics */}
+          <Card id="subscription" className="premium-card border-none scroll-mt-20">
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
                 <CreditCard className="h-5 w-5 text-[#6B9CFF]" />
@@ -153,28 +195,40 @@ export default async function ClinicDetailsPage({ params }: { params: Promise<{ 
             </CardContent>
           </Card>
 
-          {/* Team Users */}
-          <Card className="premium-card border-none">
-            <CardHeader><CardTitle className="text-base">Team Members</CardTitle></CardHeader>
+          {/* ✨ TASK 2: Staff by role + invitation statuses + resend (anchor) */}
+          <Card id="staff" className="premium-card border-none scroll-mt-20">
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <UserCircle className="h-5 w-5 text-[#6BCB77]" />
+                Staff ({summary?.accounts.length ?? clinic.users.length})
+              </CardTitle>
+            </CardHeader>
             <CardContent>
-              <div className="relative w-full overflow-auto">
-                <table className="w-full text-sm">
-                  <thead className="[&_tr]:border-b"><tr className="border-b"><th className="h-10 px-4 text-left text-xs font-medium text-muted-foreground">User</th><th className="h-10 px-4 text-left text-xs font-medium text-muted-foreground">Role</th></tr></thead>
-                  <tbody>
-                    {clinic.users.map((user) => (
-                      <tr key={user.id} className="border-b hover:bg-muted/20">
-                        <td className="p-4">
-                          <div className="flex items-center gap-3">
-                            <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center"><UserCircle className="h-4 w-4 text-muted-foreground" /></div>
-                            <div><p className="font-medium text-sm">{user.name}</p><p className="text-xs text-muted-foreground">{user.email}</p></div>
-                          </div>
-                        </td>
-                        <td className="p-4"><Badge variant="secondary" className="text-xs capitalize">{user.role.toLowerCase()}</Badge></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {summary ? (
+                <InvitationStatus
+                  accounts={summary.accounts}
+                  emailConfigured={summary.emailConfigured}
+                />
+              ) : (
+                <div className="relative w-full overflow-auto">
+                  <table className="w-full text-sm">
+                    <thead className="[&_tr]:border-b"><tr className="border-b"><th className="h-10 px-4 text-left text-xs font-medium text-muted-foreground">User</th><th className="h-10 px-4 text-left text-xs font-medium text-muted-foreground">Role</th></tr></thead>
+                    <tbody>
+                      {clinic.users.map((user) => (
+                        <tr key={user.id} className="border-b hover:bg-muted/20">
+                          <td className="p-4">
+                            <div className="flex items-center gap-3">
+                              <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center"><UserCircle className="h-4 w-4 text-muted-foreground" /></div>
+                              <div><p className="font-medium text-sm">{user.name}</p><p className="text-xs text-muted-foreground">{user.email}</p></div>
+                            </div>
+                          </td>
+                          <td className="p-4"><Badge variant="secondary" className="text-xs capitalize">{user.role.toLowerCase()}</Badge></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>

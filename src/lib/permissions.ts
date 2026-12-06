@@ -20,7 +20,7 @@ export class AuthorizationError extends Error {
 
 export async function requireRole(...roles: string[]) {
   const session = await auth()
-  
+
   if (!session?.user) {
     throw new AuthenticationError()
   }
@@ -33,11 +33,11 @@ export async function requireRole(...roles: string[]) {
       role: session.user.role,
     }
   }
-  
+
   if (!roles.includes(session.user.role)) {
     throw new AuthorizationError()
   }
-  
+
   return {
     clinicId: session.user.clinicId,
     userId: session.user.id,
@@ -117,9 +117,6 @@ export async function requireClinicSettingsAccess() {
   throw new AuthorizationError("You do not have access to clinic settings.")
 }
 
-// ── Self-Edit Guard ──────────────────────────────────
-// Allows DOCTOR and RECEPTION to edit their OWN profile only.
-// ADMIN/SUPER_ADMIN continue through the full user management flow.
 // ── Self-Edit Guard ──────────────────────────────────
 // Allows DOCTOR and RECEPTION to edit their OWN profile only.
 // ADMIN/SUPER_ADMIN continue through the full user management flow.

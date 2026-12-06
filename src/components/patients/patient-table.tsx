@@ -2,12 +2,12 @@
 "use client"
 
 import Link from "next/link"
-import { PatientDeleteButton } from "./patient-delete-button"
+import { PatientDeleteButton, PatientRestoreButton } from "./patient-delete-button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { EmptyState } from "@/components/shared/empty-state"
 import { MobileCard, MobileCardItem } from "@/components/ui/mobile-card"
 import { useMediaQuery } from "@/hooks/use-media-query"
-import { Users, Phone, Mail, Calendar, ArrowRight } from "lucide-react"
+import { Users, Phone, Mail, Calendar, ArrowRight, Archive } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
 type PatientRow = {
@@ -18,11 +18,13 @@ type PatientRow = {
   dateOfBirth: Date | string | null
   gender: string | null
   createdAt: Date | string
+  archivedAt?: Date | string | null
 }
 
 type Props = {
   patients: PatientRow[]
   role: string
+  status?: string
   currentPage: number
   totalPages: number
   searchParams: Record<string, string>
@@ -48,17 +50,21 @@ function buildPageUrl(page: number, searchParams: Record<string, string>): strin
   return `/patients?${params.toString()}`
 }
 
-export function PatientTable({ patients, role, currentPage, totalPages, searchParams }: Props) {
+export function PatientTable({ patients, role, status = "active", currentPage, totalPages, searchParams }: Props) {
   const isDesktop = useMediaQuery("(min-width: 768px)")
+  const isArchivedView = status === "archived"
+  const canManage = role === "SUPER_ADMIN" || role === "ADMIN"
 
   if (patients.length === 0) {
     return (
       <EmptyState 
-        icon={Users} 
-        title="No patients found" 
-        description="Try adjusting your search or add a new patient to get started." 
-        actionLabel="Add Patient"
-        onAction={() => window.location.href = "/patients/new"}
+        icon={isArchivedView ? Archive : Users} 
+        title={isArchivedView ? "No archived patients" : "No patients found"} 
+        description={isArchivedView 
+          ? "Archived patients will appear here. Their medical and financial history stays fully intact." 
+          : "Try adjusting your search or add a new patient to get started."} 
+        actionLabel={isArchivedView ? undefined : "Add Patient"}
+        onAction={isArchivedView ? undefined : () => window.location.href = "/patients/new"}
       />
     )
   }
@@ -78,7 +84,14 @@ export function PatientTable({ patients, role, currentPage, totalPages, searchPa
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-foreground truncate">{patient.fullName}</p>
+                <p className="font-semibold text-foreground truncate">
+                  {patient.fullName}
+                  {isArchivedView && (
+                    <span className="ml-2 inline-flex items-center rounded-full border border-gray-400/30 bg-gray-500/10 px-2 py-0.5 text-[10px] font-semibold text-gray-500 align-middle">
+                      Archived
+                    </span>
+                  )}
+                </p>
                 <p className="text-xs text-muted-foreground">{genderLabel(patient.gender)} • {formatDate(patient.dateOfBirth)}</p>
               </div>
             </div>
@@ -94,15 +107,19 @@ export function PatientTable({ patients, role, currentPage, totalPages, searchPa
                   View Profile
                 </Button>
               </Link>
-              {(role === "SUPER_ADMIN" || role === "ADMIN" || role === "DOCTOR") && (
+              {!isArchivedView && (role === "SUPER_ADMIN" || role === "ADMIN" || role === "DOCTOR") && (
                 <Link href={`/patients/edit/${patient.id}`} className="flex-1">
                   <Button variant="ghost" size="sm" className="w-full rounded-xl h-9 text-xs font-semibold">
                     Edit
                   </Button>
                 </Link>
               )}
-              {(role === "SUPER_ADMIN" || role === "ADMIN") && (
-                <PatientDeleteButton patientId={patient.id} />
+              {canManage && (
+                isArchivedView ? (
+                  <PatientRestoreButton patientId={patient.id} />
+                ) : (
+                  <PatientDeleteButton patientId={patient.id} />
+                )
               )}
             </div>
           </MobileCard>
@@ -161,6 +178,11 @@ export function PatientTable({ patients, role, currentPage, totalPages, searchPa
                     <Link href={`/patients/${patient.id}`} className="text-sm font-semibold text-foreground hover:text-[#6B9CFF] transition-colors">
                       {patient.fullName}
                     </Link>
+                    {isArchivedView && (
+                      <span className="inline-flex items-center rounded-full border border-gray-400/30 bg-gray-500/10 px-2 py-0.5 text-[10px] font-semibold text-gray-500">
+                        Archived
+                      </span>
+                    )}
                   </div>
                 </td>
                 <td className="whitespace-nowrap px-6 py-4 text-sm text-muted-foreground">{patient.phone || "—"}</td>
@@ -170,11 +192,15 @@ export function PatientTable({ patients, role, currentPage, totalPages, searchPa
                 <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
                   <div className="flex items-center justify-end gap-3 opacity-70 group-hover:opacity-100 transition-opacity">
                     <Link href={`/patients/${patient.id}`} className="text-xs font-semibold text-[#6B9CFF] hover:underline">View</Link>
-                    {(role === "SUPER_ADMIN" || role === "ADMIN" || role === "DOCTOR") && (
+                    {!isArchivedView && (role === "SUPER_ADMIN" || role === "ADMIN" || role === "DOCTOR") && (
                       <Link href={`/patients/edit/${patient.id}`} className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors">Edit</Link>
                     )}
-                    {(role === "SUPER_ADMIN" || role === "ADMIN") && (
-                      <PatientDeleteButton patientId={patient.id} />
+                    {canManage && (
+                      isArchivedView ? (
+                        <PatientRestoreButton patientId={patient.id} />
+                      ) : (
+                        <PatientDeleteButton patientId={patient.id} />
+                      )
                     )}
                   </div>
                 </td>
