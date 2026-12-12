@@ -8617,7 +8617,7 @@ function formatDateTime(date: Date): string {
   }).format(new Date(date))
 }
 
-function formatDOB(dob?: Date): string {
+function formatDOB(dob?: Date | null): string {
   if (!dob) return "N/A"
   return new Intl.DateTimeFormat("en-US", {
     year: "numeric",

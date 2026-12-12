@@ -1,0 +1,47 @@
+# ============================================================
+# collect-task5.ps1  —  Nexora Task 5 input collector
+# Run from the project root:   D:\DevCore\Nexora
+#   powershell -ExecutionPolicy Bypass -File .\collect-task5.ps1
+# Output: task5-inputs.txt in the same folder — upload it to the agent.
+# ============================================================
+
+$ErrorActionPreference = "Continue"
+$outFile = Join-Path (Get-Location) "task5-inputs.txt"
+Remove-Item $outFile -ErrorAction SilentlyContinue
+
+$files = @(
+  "src/lib/permissions/user-permissions.ts",
+  "src/lib/permissions/patients.ts",
+  "src/actions/unified-appointment.ts",
+  "src/actions/appointments.ts",
+  "src/actions/patients.ts",
+  "src/app/(dashboard)/waiting-room/page.tsx",
+  "src/components/waiting-room/queue-card.tsx",
+  "src/components/waiting-room/waiting-room-client.tsx",
+  "src/components/appointments/check-in-button.tsx",
+  "src/components/appointments/appointment-form.tsx",
+  "src/app/(dashboard)/patients/[id]/page.tsx",
+  "src/lib/actions/booking.ts",
+  "src/lib/actions/patients.ts",
+  "src/lib/services/visit-pricing.ts",
+  "src/lib/patients/patient-age.ts"
+)
+
+"Nexora Task 5 inputs — collected $(Get-Date -Format 'yyyy-MM-dd HH:mm')" | Out-File $outFile -Encoding utf8
+
+foreach ($f in $files) {
+  $path = Join-Path (Get-Location) $f
+  if (Test-Path $path) {
+    $content = [System.IO.File]::ReadAllText($path)
+    Add-Content -Path $outFile -Value "FILE: $f" -Encoding utf8
+    Add-Content -Path $outFile -Value $content -Encoding utf8
+    Add-Content -Path $outFile -Value "" -Encoding utf8
+    Write-Host "OK      $f"
+  } else {
+    Add-Content -Path $outFile -Value "FILE: $f   [MISSING]" -Encoding utf8
+    Write-Host "MISSING $f" -ForegroundColor Yellow
+  }
+}
+
+Write-Host ""
+Write-Host "Done -> $outFile" -ForegroundColor Green

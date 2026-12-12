@@ -1,0 +1,4526 @@
+﻿Nexora Task 5 inputs - collected 2026-12-09 01:14
+
+FILE: src/lib/permissions/user-permissions.ts
+// src/lib/permissions/user-permissions.ts
+//
+// Task 3 Part 3 — server-side enforcement of granular Receptionist permissions.
+//
+// Effective authorization rule (spec §20):
+//   Clinic Feature Enabled (Task 2 / feature layers) AND Role Allows (requireRole)
+//   AND User Permission Allows (this file)
+//
+// Backward compatibility (spec §18):
+//   A receptionist account WITHOUT a UserPermissionProfile row (mode LEGACY)
+//   keeps exactly the capabilities the RECEPTIONIST role has today
+//   (RECEPTIONIST_LEGACY_PERMISSION_KEYS). Only when a Clinic ADMIN explicitly
+//   customizes an account (mode CUSTOM) do the stored rows decide access.
+//   In CUSTOM mode any catalog key without a granted row is DENIED (fail-closed).
+//
+// Caching: identical pattern to src/lib/features/entitlements.ts — a short TTL
+// safety net, while every mutation calls invalidateUserPermissions() explicitly.
+
+import { auth } from "@/lib/auth"
+import { prisma } from "@/lib/db"
+import { AuthorizationError, AuthenticationError } from "@/lib/permissions"
+import {
+  RECEPTIONIST_LEGACY_PERMISSION_KEYS,
+  isValidReceptionistPermissionKey,
+} from "@/lib/permissions/receptionist-catalog"
+import { redirect } from "next/navigation"
+
+export type ReceptionistPermissionMode = "LEGACY" | "CUSTOM"
+
+const CACHE_TTL_MS = 15_000 // safety net only — mutations call invalidateUserPermissions()
+const cache = new Map<string, { keys: Set<string>; mode: ReceptionistPermissionMode; expiresAt: number }>()
+
+export function invalidateUserPermissions(userId: string): void {
+  cache.delete(userId)
+}
+
+export function invalidateAllUserPermissions(): void {
+  cache.clear()
+}
+
+// ── Resolution ───────────────────────────────────────────────────────────────
+
+async function resolveUserPermissions(userId: string): Promise<{ keys: Set<string>; mode: ReceptionistPermissionMode }> {
+  const profile = await prisma.userPermissionProfile.findUnique({
+    where: { userId },
+    select: {
+      mode: true,
+      permissions: { select: { permissionKey: true, granted: true } },
+    },
+  })
+
+  // No profile (or LEGACY) → the current role behavior, unchanged.
+  if (!profile || profile.mode !== "CUSTOM") {
+    return { keys: new Set(RECEPTIONIST_LEGACY_PERMISSION_KEYS), mode: "LEGACY" }
+  }
+
+  const keys = new Set<string>()
+  for (const row of profile.permissions) {
+    if (row.granted && isValidReceptionistPermissionKey(row.permissionKey)) {
+      keys.add(row.permissionKey)
+    }
+  }
+  return { keys, mode: "CUSTOM" }
+}
+
+export async function getEffectiveUserPermissions(userId: string): Promise<Set<string>> {
+  const now = Date.now()
+  const hit = cache.get(userId)
+  if (hit && hit.expiresAt > now) return hit.keys
+
+  const { keys, mode } = await resolveUserPermissions(userId)
+  cache.set(userId, { keys, mode, expiresAt: now + CACHE_TTL_MS })
+  return keys
+}
+
+export async function getUserPermissionMode(userId: string): Promise<ReceptionistPermissionMode> {
+  const now = Date.now()
+  const hit = cache.get(userId)
+  if (hit && hit.expiresAt > now) return hit.mode
+  const { keys, mode } = await resolveUserPermissions(userId)
+  cache.set(userId, { keys, mode, expiresAt: now + CACHE_TTL_MS })
+  return mode
+}
+
+/** Non-throwing check usable for conditional queries. Unknown keys are denied. */
+export async function hasUserPermission(userId: string, permissionKey: string): Promise<boolean> {
+  const keys = await getEffectiveUserPermissions(userId)
+  return keys.has(permissionKey)
+}
+
+// ── Server Action guard ──────────────────────────────────────────────────────
+
+/**
+ * Guard for Server Actions. Behavior by role:
+ *   - RECEPTIONIST: requires the individual permission; throws AuthorizationError.
+ *   - ADMIN / DOCTOR / SUPER_ADMIN: passes through — the existing role layer
+ *     (requireRole lists / requireFinancialAccess / …) continues to govern them
+ *     unchanged (spec §22: do not change the experience of other roles).
+ *
+ * Resolves the user + clinic context from the trusted server session — never
+ * from client-provided identifiers (spec §20).
+ */
+export async function requireUserPermission(permissionKey: string): Promise<{
+  userId: string
+  clinicId: string | null
+  role: string
+}> {
+  const session = await auth()
+  if (!session?.user) throw new AuthenticationError()
+
+  const { id: userId, role, clinicId } = session.user
+
+  if (role === "RECEPTIONIST") {
+    const keys = await getEffectiveUserPermissions(userId)
+    if (!keys.has(permissionKey)) {
+      throw new AuthorizationError(
+        "You do not have permission to perform this action. Ask your clinic administrator for access."
+      )
+    }
+  }
+
+  return { userId, clinicId: clinicId ?? null, role }
+}
+
+// ── Page-route guard ─────────────────────────────────────────────────────────
+
+/**
+ * Guard for dashboard PAGE routes (spec §21 — direct URL access is rejected
+ * server-side). For a RECEPTIONIST without the permission, redirects to the
+ * dashboard with a `denied` marker. Other roles pass through unchanged.
+ */
+export async function requireReceptionistPagePermission(permissionKey: string): Promise<void> {
+  const session = await auth()
+  if (!session?.user) redirect("/login")
+  if (session.user.role !== "RECEPTIONIST") return
+
+  const keys = await getEffectiveUserPermissions(session.user.id)
+  if (!keys.has(permissionKey)) {
+    redirect("/dashboard?denied=" + encodeURIComponent(permissionKey))
+  }
+}
+
+// ── Convenience for server components (sidebar / layout) ─────────────────────
+
+/** Flat list of effective permission keys for one user (for client props). */
+export async function getEffectiveUserPermissionList(userId: string): Promise<string[]> {
+  const keys = await getEffectiveUserPermissions(userId)
+  return [...keys]
+}
+
+
+FILE: src/lib/permissions/patients.ts
+import type { Role } from "@prisma/client"
+
+// صلاحيات الريسبشن (ممنوعة من المالي وإدارة المستخدمين)
+const RECEPTIONIST_PERMISSIONS = [
+  "appointment:create",
+  "appointment:view",
+  "appointment:check_in",
+  "patient:create",
+  "patient:view",
+  "visit:view",
+  "waiting-room:manage",
+  "online-booking:manage",
+  "schedule:manage",
+  "settings:account",
+]
+
+// صلاحيات الدكتور (ممنوع من الـ Billing والمالي وإدارة المستخدمين والحجوزات الأونلاين)
+const DOCTOR_PERMISSIONS = [
+  "appointment:view",
+  "patient:view",
+  "visit:create",
+  "visit:view",
+  "visit:edit",
+  "visit:change_status",
+  "prescription:create",
+  "prescription:view",
+  "prescription:edit",
+  "report:upload",
+  "schedule:view_own",
+  "settings:account",
+]
+
+// صلاحيات الأدمن (كل شيء)
+const ADMIN_PERMISSIONS = [
+  "appointment:create",
+  "appointment:view",
+  "appointment:check_in",
+  "appointment:cancel",
+  "patient:create",
+  "patient:view",
+  "patient:edit",
+  "patient:delete",
+  "visit:create",
+  "visit:view",
+  "visit:edit",
+  "visit:change_status",
+  "prescription:create",
+  "prescription:view",
+  "prescription:edit",
+  "invoice:create",
+  "invoice:view",
+  "invoice:edit",
+  "revenue:view",
+  "user:manage",
+  "subscription:manage",
+  "settings:manage",
+  "settings:clinic",
+  "online-booking:manage",
+  "schedule:manage",
+  "settings:account",
+]
+
+const PERMISSIONS_MAP: Record<Role, string[]> = {
+  SUPER_ADMIN: ADMIN_PERMISSIONS,
+  ADMIN: ADMIN_PERMISSIONS,
+  DOCTOR: DOCTOR_PERMISSIONS,
+  RECEPTIONIST: RECEPTIONIST_PERMISSIONS,
+}
+
+export function hasPermission(role: string, permission: string): boolean {
+  return (PERMISSIONS_MAP[role as Role] ?? []).includes(permission)
+}
+
+
+FILE: src/actions/unified-appointment.ts
+"use server"
+
+import { prisma } from "@/lib/db"
+import { auth } from "@/lib/auth"
+import { hasPermission } from "@/lib/permissions/patients"
+import { AppointmentType, AppointmentStatus, VisitStatus, Priority } from "@prisma/client"
+import type { ActionResult } from "@/types"
+import { revalidatePath } from "next/cache"
+import { auditLog } from "@/lib/services/audit"
+import { notifyAppointmentCreated, notifyEmergencyWalkIn } from "@/lib/notifications/events"
+import { getClinicPaymentPolicy, isPreVisitPaymentRequired, verifyPreVisitPayment } from "@/lib/actions/payment-workflow"
+
+async function generateQueueNumber(clinicId: string, tx?: any): Promise<number> {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const tomorrow = new Date(today)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  const db = tx || prisma
+  const result = await db.visit.aggregate({
+    where: { clinicId, createdAt: { gte: today, lt: tomorrow }, queueNumber: { not: null } },
+    _max: { queueNumber: true }
+  })
+  return (result._max.queueNumber || 0) + 1
+}
+
+export async function createUnifiedAppointment(formData: FormData): Promise<ActionResult> {
+  try {
+    const session = await auth()
+    if (!session?.user) return { success: false, error: "Unauthorized" }
+    if (!hasPermission(session.user.role, "appointment:create")) {
+      return { success: false, error: "Forbidden: You don't have permission to create appointments." }
+    }
+
+    const clinicId = session.user.clinicId
+    const userId = session.user.id
+    const patientId = formData.get("patientId") as string
+    const isNewPatient = formData.get("isNewPatient") === "true"
+    const appointmentType = formData.get("appointmentType") as AppointmentType
+    const doctorId = formData.get("doctorId") as string
+    const dateTime = formData.get("dateTime") as string
+    const notes = (formData.get("notes") as string) || ""
+
+    if (!doctorId || !dateTime || !appointmentType) return { success: false, error: "Missing required fields" }
+
+    const paymentPolicy = await getClinicPaymentPolicy(clinicId)
+    const requiresPrePayment = await isPreVisitPaymentRequired(clinicId)
+    const isEmergency = appointmentType === AppointmentType.EMERGENCY
+    const isScheduled = appointmentType === AppointmentType.SCHEDULED
+    const requiresPaymentAtBooking = requiresPrePayment && !isEmergency
+
+    const result = await prisma.$transaction(async (tx) => {
+      let currentPatientId = patientId
+
+      if (isNewPatient) {
+        const fullName = formData.get("fullName") as string
+        const phone = formData.get("phone") as string
+        const gender = formData.get("gender") as string
+        const dob = formData.get("dateOfBirth") as string
+        if (!fullName || !phone) throw new Error("Name and Phone are required for new patients")
+        const newPatient = await tx.patient.create({ data: { fullName, phone, gender: (gender || "MALE") as any, dateOfBirth: dob ? new Date(dob) : new Date("1990-01-01"), clinicId } })
+        currentPatientId = newPatient.id
+      }
+
+      if (!currentPatientId) throw new Error("Patient ID is missing")
+      const appointmentData: any = { patientId: currentPatientId, doctorId, clinicId, dateTime: new Date(dateTime), notes: notes || null, type: appointmentType }
+
+      // ═══════════════════════════════════════════════════════════
+      // FIX: Separate EMERGENCY from WALK_IN
+      // EMERGENCY → always creates visit immediately (bypasses payment)
+      // WALK_IN (non-emergency) → respects payment policy
+      // ═══════════════════════════════════════════════════════════
+      if (isEmergency) {
+        // Emergency: create appointment + visit immediately, skip payment
+        appointmentData.status = AppointmentStatus.CONFIRMED
+        const queueNumber = await generateQueueNumber(clinicId, tx)
+        const appointment = await tx.appointment.create({ data: appointmentData })
+        const visit = await tx.visit.create({
+          data: {
+            clinicId, patientId: currentPatientId, doctorId,
+            appointmentId: appointment.id, visitDate: new Date(),
+            status: VisitStatus.WAITING, queueNumber,
+            priority: Priority.URGENT, checkedInAt: new Date(),
+            notes: notes || null
+          }
+        })
+        return { appointment, visit, patientId: currentPatientId, visitCreated: true }
+      }
+
+      if (appointmentType === AppointmentType.WALK_IN) {
+        // Walk-in non-emergency: check payment policy
+        if (requiresPrePayment) {
+          // PAY_BEFORE or SPLIT: create appointment only, NO visit yet
+          // Frontend will show payment dialog → then completePreVisitCheckIn
+          appointmentData.status = AppointmentStatus.SCHEDULED
+          const appointment = await tx.appointment.create({ data: appointmentData })
+          return { appointment, patientId: currentPatientId, visitCreated: false }
+        }
+        // PAY_AFTER: create appointment + visit immediately
+        appointmentData.status = AppointmentStatus.CONFIRMED
+        const queueNumber = await generateQueueNumber(clinicId, tx)
+        const appointment = await tx.appointment.create({ data: appointmentData })
+        const visit = await tx.visit.create({
+          data: {
+            clinicId, patientId: currentPatientId, doctorId,
+            appointmentId: appointment.id, visitDate: new Date(),
+            status: VisitStatus.WAITING, queueNumber,
+            priority: Priority.MEDIUM, checkedInAt: new Date(),
+            notes: notes || null
+          }
+        })
+        return { appointment, visit, patientId: currentPatientId, visitCreated: true }
+      }
+
+      // SCHEDULED: create appointment only
+      {
+        appointmentData.status = AppointmentStatus.SCHEDULED
+        const appointment = await tx.appointment.create({ data: appointmentData })
+        return { appointment, patientId: currentPatientId, visitCreated: false }
+      }
+    })
+
+    try {
+      const patient = await prisma.patient.findUnique({ where: { id: result.patientId }, select: { fullName: true, phone: true } })
+      const doctor = await prisma.user.findUnique({ where: { id: doctorId }, select: { name: true } })
+      const clinic = await prisma.clinic.findUnique({ where: { id: clinicId }, select: { name: true } })
+      if (patient && doctor) {
+        if (isEmergency) { await notifyEmergencyWalkIn(result.appointment.id, patient.fullName, `Dr. ${doctor.name}`, clinicId, userId) }
+        else { await notifyAppointmentCreated(result.appointment.id, patient.fullName, patient.phone, `Dr. ${doctor.name}`, new Date(dateTime).toISOString(), clinic?.name || "The Clinic", clinicId, userId) }
+      }
+    } catch (notifError) { console.error("Failed to send notification:", notifError) }
+
+    await auditLog({ clinicId, userId, action: "CREATE", entityType: "APPOINTMENT", entityId: result.appointment.id, newValues: { type: appointmentType, visitCreated: result.visitCreated } })
+    revalidatePath("/appointments"); revalidatePath("/waiting-room")
+
+    return { success: true, patientId: result.patientId, appointmentId: result.appointment.id, visitId: result.visit?.id, visitCreated: result.visitCreated, requiresPayment: requiresPaymentAtBooking && !result.visitCreated, paymentPolicy: requiresPaymentAtBooking ? (paymentPolicy as string) : undefined }
+  } catch (error: any) {
+    console.error(error)
+    return { success: false, error: error.message || "Failed to create flow." }
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// CHECK-IN APPOINTMENT
+// ═══ FIXED: For SPLIT_PAYMENT, returns splitPaymentData
+// ═══ instead of using verifyPreVisitPayment (which is for PAY_BEFORE)
+// ═══ Frontend shows dialog → records payment → calls finalizeWaitingRoomEntry
+// ══════════════════════════════════════════════════════════════
+
+export async function checkInAppointment(appointmentId: string): Promise<ActionResult & {
+  splitPaymentData?: {
+    invoiceId: string
+    invoiceTotal: number
+    totalPaid: number
+    remaining: number
+  }
+}> {
+  try {
+    const session = await auth()
+    if (!session?.user) return { success: false, error: "Unauthorized" }
+    if (!hasPermission(session.user.role, "appointment:check_in")) {
+      return { success: false, error: "Forbidden: Only reception or admin can check-in patients." }
+    }
+
+    const clinicId = session.user.clinicId
+    const userId = session.user.id
+
+    const appointment = await prisma.appointment.findFirst({ where: { id: appointmentId, clinicId } })
+    if (!appointment) return { success: false, error: "Appointment not found" }
+    if (appointment.status !== AppointmentStatus.SCHEDULED) {
+      return { success: false, error: "Only scheduled appointments can be checked in" }
+    }
+
+    const existingVisit = await prisma.visit.findFirst({ where: { appointmentId } })
+    if (existingVisit) {
+      return { success: false, error: "Visit already exists for this appointment." }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // SPLIT_PAYMENT: Return payment data, do NOT create visit here
+    // ═══════════════════════════════════════════════════════════
+    const settings = await prisma.clinicSettings.findUnique({
+      where: { clinicId },
+      select: { paymentWorkflow: true }
+    })
+    const workflow = settings?.paymentWorkflow || "PAY_AFTER_VISIT"
+
+    if (workflow === "SPLIT_PAYMENT") {
+      const invoice = await prisma.invoice.findFirst({
+        where: { appointmentId },
+        include: { payments: { where: { method: { not: "REFUND" } } } }
+      })
+
+      const invoiceTotal = invoice ? Number(invoice.amount) : 0
+      const totalPaid = invoice?.payments.reduce((sum: number, p: any) => sum + Number(p.amount), 0) || 0
+      const remaining = Math.max(0, invoiceTotal - totalPaid)
+
+      return {
+        success: false,
+        error: "SPLIT_PRE_VISIT_PAYMENT_REQUIRED",
+        paymentRequired: true,
+        splitPaymentData: {
+          invoiceId: invoice?.id || "",
+          invoiceTotal,
+          totalPaid,
+          remaining,
+        }
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // PAY_BEFORE_VISIT: Original strict check — UNTOUCHED
+    // ═══════════════════════════════════════════════════════════
+    if (workflow === "PAY_BEFORE_VISIT") {
+      const verification = await verifyPreVisitPayment(appointmentId)
+      if (!verification.allowed) {
+        return {
+          success: false,
+          error: "PAYMENT_REQUIRED",
+          paymentRequired: true,
+          paymentStatus: verification.paymentStatus,
+        }
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // PAY_AFTER_VISIT: Create visit directly — UNTOUCHED
+    // ═══════════════════════════════════════════════════════════
+    await prisma.$transaction(async (tx) => {
+      const queueNumber = await generateQueueNumber(clinicId, tx)
+      await tx.appointment.update({ where: { id: appointmentId }, data: { status: AppointmentStatus.CONFIRMED, arrivedAt: new Date() } })
+      await tx.visit.create({
+        data: { clinicId, patientId: appointment.patientId, doctorId: appointment.doctorId, appointmentId: appointmentId, visitDate: new Date(), status: VisitStatus.WAITING, queueNumber, priority: Priority.MEDIUM, checkedInAt: new Date(), notes: appointment.notes }
+      })
+    })
+
+    await auditLog({ clinicId, userId, action: "CHECK_IN", entityType: "APPOINTMENT", entityId: appointmentId })
+  } catch (error: any) {
+    return { success: false, error: error.message || "Check-in failed" }
+  }
+  revalidatePath("/appointments"); revalidatePath("/waiting-room")
+  return { success: true }
+}
+// ══════════════════════════════════════════════════════════════
+// UPDATE VISIT STATUS
+// ══════════════════════════════════════════════════════════════
+
+export async function updateVisitStatus(visitId: string, newStatus: VisitStatus): Promise<ActionResult> {
+  try {
+    const session = await auth()
+    if (!session?.user) return { success: false, error: "Unauthorized" }
+    if (!hasPermission(session.user.role, "visit:change_status")) {
+      return { success: false, error: "Forbidden: You cannot change visit status." }
+    }
+
+    const clinicId = session.user.clinicId
+    const userId = session.user.id
+
+    const visit = await prisma.visit.findFirst({ where: { id: visitId, clinicId }, include: { appointment: true } })
+    if (!visit) return { success: false, error: "Visit not found" }
+
+    await prisma.visit.update({ where: { id: visitId }, data: { status: newStatus } })
+
+    if (newStatus === VisitStatus.COMPLETED && visit.appointmentId) {
+      await prisma.appointment.update({ where: { id: visit.appointmentId }, data: { status: AppointmentStatus.COMPLETED } })
+    }
+
+    await auditLog({ clinicId, userId, action: "STATUS_CHANGE", entityType: "VISIT", entityId: visitId, newValues: { status: newStatus } })
+  } catch (error: any) {
+    return { success: false, error: error.message || "Failed to update status" }
+  }
+  revalidatePath("/waiting-room"); revalidatePath("/appointments")
+  return { success: true }
+}
+
+
+FILE: src/actions/appointments.ts
+"use server"
+
+import { prisma } from "@/lib/db"
+import { requireRole, AuthenticationError, AuthorizationError } from "@/lib/permissions"
+import { requireUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
+import { appointmentCreateSchema, appointmentUpdateSchema, changeAppointmentStatusSchema } from "@/lib/validations/appointment"
+import type { ActionResult } from "@/types"
+import { AppointmentStatus } from "@prisma/client"
+import { revalidatePath } from "next/cache"
+import { notifyAppointmentCreated, notifyAppointmentCancelled } from "@/lib/notifications/events"
+import { auditLog } from "@/lib/services/audit"
+import { getClinicPaymentPolicy, isPreVisitPaymentRequired } from "@/lib/actions/payment-workflow"
+
+async function enrichAppointmentData(appointment: any) {
+  const patient = await prisma.patient.findUnique({ where: { id: appointment.patientId }, select: { fullName: true } })
+  const doctor = await prisma.user.findUnique({ where: { id: appointment.doctorId }, select: { name: true } })
+  return { ...appointment, patientName: patient?.fullName || "Unknown Patient", doctorName: doctor?.name || "Unknown Doctor" }
+}
+
+async function checkAppointmentConflict(clinicId: string, doctorId: string, dateTime: Date, excludeAppointmentId?: string): Promise<string | null> {
+  const endTime = new Date(dateTime.getTime() + 60 * 60 * 1000)
+  const conflictingAppointment = await prisma.appointment.findFirst({
+    where: {
+      id: excludeAppointmentId ? { not: excludeAppointmentId } : undefined,
+      clinicId,
+      doctorId,
+      status: { notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW] },
+      dateTime: { gte: dateTime, lt: endTime }
+    },
+    select: { id: true },
+  })
+  return conflictingAppointment ? "This doctor has a conflicting appointment at this time." : null
+}
+
+async function validateClinicEntities(patientId: string, doctorId: string, clinicId: string) {
+  const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+  if (!patient) return "Patient not found or does not belong to this clinic."
+  const doctor = await prisma.user.findFirst({ where: { id: doctorId, clinicId, role: "DOCTOR" } })
+  if (!doctor) return "Doctor not found or does not belong to this clinic."
+  return null
+}
+
+// ══════════════════════════════════════════════════════════════
+// CREATE APPOINTMENT
+// Returns payment requirement info so frontend can show payment step
+// ══════════════════════════════════════════════════════════════
+
+export async function createAppointment(formData: FormData): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("appointments.create")
+    const raw = {
+      patientId: formData.get("patientId") as string,
+      doctorId: formData.get("doctorId") as string,
+      date: formData.get("date") as string,
+      time: formData.get("time") as string,
+      notes: (formData.get("notes") as string) || ""
+    }
+    const validated = appointmentCreateSchema.safeParse(raw)
+    if (!validated.success) {
+      return { success: false, error: "Validation failed", fieldErrors: validated.error.flatten().fieldErrors as Record<string, string[]> }
+    }
+
+    const dateTime = new Date(`${validated.data.date}T${validated.data.time}:00`)
+    const entityError = await validateClinicEntities(validated.data.patientId, validated.data.doctorId, clinicId)
+    if (entityError) return { success: false, error: entityError }
+    const conflictError = await checkAppointmentConflict(clinicId, validated.data.doctorId, dateTime)
+    if (conflictError) return { success: false, error: conflictError }
+
+    const appointment = await prisma.appointment.create({
+      data: {
+        patientId: validated.data.patientId,
+        doctorId: validated.data.doctorId,
+        clinicId,
+        dateTime,
+        notes: validated.data.notes?.trim() || null,
+        status: AppointmentStatus.SCHEDULED,
+      },
+    })
+
+    // ── Determine payment requirement ──
+    const requiresPrePayment = await isPreVisitPaymentRequired(clinicId)
+    const paymentPolicy = await getClinicPaymentPolicy(clinicId)
+
+    if (appointment) {
+      const patient = await prisma.patient.findUnique({ where: { id: validated.data.patientId }, select: { fullName: true, phone: true } })
+      const doctor = await prisma.user.findUnique({ where: { id: validated.data.doctorId }, select: { name: true } })
+      if (patient && doctor) {
+        const clinic = await prisma.clinic.findUnique({ where: { id: clinicId }, select: { name: true } })
+        await notifyAppointmentCreated(appointment.id, patient.fullName, patient.phone, `Dr. ${doctor.name}`, dateTime.toISOString(), clinic?.name || "The Clinic", clinicId, userId)
+      }
+      const enrichedData = await enrichAppointmentData(appointment)
+      await auditLog({ clinicId, userId, action: "CREATE", entityType: "APPOINTMENT", entityId: appointment.id, newValues: enrichedData })
+    }
+
+    revalidatePath("/appointments")
+
+    // ── Return payment context for frontend ──
+    return {
+      success: true,
+      patientId: validated.data.patientId,
+      appointmentId: appointment.id,
+      requiresPayment: requiresPrePayment,
+      paymentPolicy,
+    }
+  } catch (error: any) {
+    if (error instanceof AuthorizationError || error instanceof AuthenticationError) return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to create appointment." }
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// UPDATE APPOINTMENT (unchanged logic, minor safety add)
+// ══════════════════════════════════════════════════════════════
+
+export async function updateAppointment(appointmentId: string, formData: FormData): Promise<ActionResult> {
+  try {
+    const { clinicId, userId, role } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ── TASK 3: grantable per user; legacy receptionists lack it and stay blocked ──
+    await requireUserPermission("appointments.edit")
+    const raw = {
+      patientId: formData.get("patientId") as string,
+      doctorId: formData.get("doctorId") as string,
+      date: formData.get("date") as string,
+      time: formData.get("time") as string,
+      notes: (formData.get("notes") as string) || ""
+    }
+    const validated = appointmentUpdateSchema.safeParse(raw)
+    if (!validated.success) {
+      return { success: false, error: "Validation failed", fieldErrors: validated.error.flatten().fieldErrors as Record<string, string[]> }
+    }
+
+    const existingAppointment = await prisma.appointment.findFirst({ where: { id: appointmentId, clinicId } })
+    if (!existingAppointment) return { success: false, error: "Appointment not found" }
+    if (role === "DOCTOR" && existingAppointment.doctorId !== userId) return { success: false, error: "You can only edit your own appointments." }
+
+    const dateTime = new Date(`${validated.data.date}T${validated.data.time}:00`)
+    const entityError = await validateClinicEntities(validated.data.patientId, validated.data.doctorId, clinicId)
+    if (entityError) return { success: false, error: entityError }
+    const conflictError = await checkAppointmentConflict(clinicId, validated.data.doctorId, dateTime, appointmentId)
+    if (conflictError) return { success: false, error: conflictError }
+
+    const updatedAppointment = await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: {
+        patientId: validated.data.patientId,
+        doctorId: validated.data.doctorId,
+        dateTime,
+        notes: validated.data.notes?.trim() || null
+      }
+    })
+    const enrichedOld = await enrichAppointmentData(existingAppointment)
+    const enrichedNew = await enrichAppointmentData(updatedAppointment)
+    await auditLog({ clinicId, userId, action: "UPDATE", entityType: "APPOINTMENT", entityId: appointmentId, oldValues: enrichedOld, newValues: enrichedNew })
+  } catch (error: any) {
+    if (error instanceof AuthorizationError || error instanceof AuthenticationError) return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to update appointment." }
+  }
+  revalidatePath("/appointments")
+  revalidatePath(`/appointments/${appointmentId}`)
+  return { success: true }
+}
+
+// ══════════════════════════════════════════════════════════════
+// CHANGE APPOINTMENT STATUS
+// Added: NO_SHOW handling, prevent status regression
+// ══════════════════════════════════════════════════════════════
+
+export async function changeAppointmentStatus(appointmentId: string, newStatus: AppointmentStatus): Promise<ActionResult> {
+  try {
+    const { clinicId, userId, role } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("appointments.cancel")
+    const validated = changeAppointmentStatusSchema.safeParse({ status: newStatus })
+    if (!validated.success) return { success: false, error: "Invalid status" }
+
+    const existingAppointment = await prisma.appointment.findFirst({ where: { id: appointmentId, clinicId } })
+    if (!existingAppointment) return { success: false, error: "Appointment not found" }
+
+    if (role === "DOCTOR") {
+      if (existingAppointment.doctorId !== userId) return { success: false, error: "You can only change status of your own appointments." }
+      if (validated.data.status !== AppointmentStatus.COMPLETED) return { success: false, error: "Doctors can only mark appointments as COMPLETED." }
+    }
+
+    // ── Prevent reverting COMPLETED → NO_SHOW ──
+    if (existingAppointment.status === AppointmentStatus.COMPLETED && newStatus === AppointmentStatus.NO_SHOW) {
+      return { success: false, error: "Cannot mark a completed appointment as no-show." }
+    }
+
+    // ── Prevent reverting CONFIRMED → NO_SHOW if visit exists ──
+    if (newStatus === AppointmentStatus.NO_SHOW) {
+      const hasVisit = await prisma.visit.findFirst({
+        where: { appointmentId }
+      })
+      if (hasVisit) {
+        return { success: false, error: "Cannot mark as no-show: patient has already checked in." }
+      }
+    }
+
+    const updatedAppointment = await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { status: validated.data.status }
+    })
+
+    if (validated.data.status === AppointmentStatus.CANCELLED) {
+      const patient = await prisma.patient.findUnique({ where: { id: existingAppointment.patientId }, select: { fullName: true, phone: true } })
+      const clinic = await prisma.clinic.findUnique({ where: { id: clinicId }, select: { name: true } })
+      if (patient) {
+        await notifyAppointmentCancelled(appointmentId, patient.fullName, patient.phone, existingAppointment.dateTime.toISOString(), clinic?.name || "The Clinic", clinicId, userId)
+      }
+    }
+
+    const enrichedOld = await enrichAppointmentData(existingAppointment)
+    const enrichedNew = await enrichAppointmentData(updatedAppointment)
+    await auditLog({
+      clinicId, userId,
+      action: (validated.data.status === AppointmentStatus.CANCELLED ? "CANCEL" : validated.data.status === AppointmentStatus.NO_SHOW ? "NO_SHOW" : "UPDATE") as any,
+      entityType: "APPOINTMENT",
+      entityId: appointmentId,
+      oldValues: enrichedOld,
+      newValues: enrichedNew
+    })
+  } catch (error: any) {
+    if (error instanceof AuthorizationError || error instanceof AuthenticationError) return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to update status." }
+  }
+  revalidatePath("/appointments")
+  revalidatePath(`/appointments/${appointmentId}`)
+  return { success: true }
+}
+
+// ══════════════════════════════════════════════════════════════
+// DELETE APPOINTMENT (soft delete via CANCELLED status)
+// ══════════════════════════════════════════════════════════════
+
+export async function deleteAppointment(appointmentId: string): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("appointments.delete")
+    const existingAppointment = await prisma.appointment.findFirst({ where: { id: appointmentId, clinicId } })
+    if (!existingAppointment) return { success: false, error: "Appointment not found" }
+
+    const updatedAppointment = await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { status: AppointmentStatus.CANCELLED }
+    })
+    const patient = await prisma.patient.findUnique({ where: { id: existingAppointment.patientId }, select: { fullName: true, phone: true } })
+    const clinic = await prisma.clinic.findUnique({ where: { id: clinicId }, select: { name: true } })
+    if (patient) {
+      await notifyAppointmentCancelled(appointmentId, patient.fullName, patient.phone, existingAppointment.dateTime.toISOString(), clinic?.name || "The Clinic", clinicId, userId)
+    }
+
+    const enrichedOld = await enrichAppointmentData(existingAppointment)
+    const enrichedNew = await enrichAppointmentData(updatedAppointment)
+    await auditLog({ clinicId, userId, action: "CANCEL", entityType: "APPOINTMENT", entityId: appointmentId, oldValues: enrichedOld, newValues: enrichedNew })
+  } catch (error: any) {
+    if (error instanceof AuthorizationError || error instanceof AuthenticationError) return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Cannot cancel appointment. They may have associated records." }
+  }
+  revalidatePath("/appointments")
+  return { success: true }
+}
+
+
+FILE: src/actions/patients.ts
+"use server"
+
+// ── TASK 2 UPDATES (نفس ملف src/lib/actions/patients.ts للدوال المشتركة) ──
+//
+// 1) حارس الميزة (§20): requireRole للصلاحيات + assertClinicFeature(clinicId, "PATIENTS") للميزة.
+// 2) الطبيب المسؤول (§7/§8): primaryDoctorId بيتحقق سيرفر سايد بـ requireEligibleDoctor.
+//
+// ملاحظة: النسخة الكاملة (بحث + حذف آمن + أرشفة + تاريخ طبي) في
+// src/lib/actions/patients.ts — الملف ده للدوال الأساسية بس زي Task 1.
+
+import { prisma } from "@/lib/db"
+import { requireRole } from "@/lib/permissions" // ← استخدمنا الدالة الجديدة
+import { assertClinicFeature } from "@/lib/features/feature-check" // ← TASK 2 (hotfix: façade متوافقة مع كل إصدارات entitlements)
+import { requireUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
+import { requireEligibleDoctor } from "@/lib/features/doctor-eligibility" // ← TASK 2
+import { patientCreateSchema, patientUpdateSchema } from "@/lib/validations/patient"
+import type { ActionResult } from "@/types"
+import { revalidatePath } from "next/cache"
+import { Gender } from "@prisma/client"
+import { notifyPatientCreated } from "@/lib/notifications/events"
+import { enforceUsageLimit } from "@/lib/services/usage-limits"
+import { auditLog } from "@/lib/services/audit"
+
+// ─── Create Patient ──────────────────────────────────
+export async function createPatient(formData: FormData): Promise<ActionResult> {
+  try {
+    // ✅ مسموح للأدمين والدكتور والريسبشن (والسوبر أدمن بيعدي من غير سؤال)
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ✅ TASK 2: حارس الميزة — الصلاحيات فوق، والميزة هنا (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    // ── TASK 3 ──
+    await requireUserPermission("patients.create")
+
+    const raw = {
+      fullName: formData.get("fullName") as string,
+      phone: (formData.get("phone") as string) || "",
+      email: (formData.get("email") as string) || "",
+      gender: (formData.get("gender") as string) || "",
+      dateOfBirth: (formData.get("dateOfBirth") as string) || "",
+      address: (formData.get("address") as string) || "",
+    }
+
+    const validated = patientCreateSchema.safeParse(raw)
+    if (!validated.success) {
+      return {
+        success: false,
+        error: "Validation failed",
+        fieldErrors: validated.error.flatten().fieldErrors as Record<string, string[]>,
+      }
+    }
+
+    // ✅ TASK 2 (§7/§8): الطبيب المسؤول إجباري عند الإنشاء + تحقق سيرفر سايد
+    const primaryDoctorId = ((formData.get("primaryDoctorId") as string) || "").trim()
+    await requireEligibleDoctor(clinicId, primaryDoctorId)
+
+    await enforceUsageLimit(clinicId, "PATIENTS")
+
+    const patient = await prisma.patient.create({
+      data: {
+        fullName: validated.data.fullName.trim(),
+        phone: validated.data.phone.trim(),
+        email: validated.data.email?.trim() || null,
+        gender: validated.data.gender as Gender,
+        dateOfBirth: new Date(validated.data.dateOfBirth),
+        address: validated.data.address?.trim() || null,
+        primaryDoctorId: primaryDoctorId, // ← TASK 2: الطبيب المسؤول
+        clinicId: clinicId, // ← استخدام الـ clinicId الجاهز
+      },
+    })
+
+    if (patient) {
+      await notifyPatientCreated(patient.id, patient.fullName, clinicId, userId)
+
+      await auditLog({
+        clinicId: clinicId,
+        userId: userId,
+        action: "CREATE",
+        entityType: "PATIENT",
+        entityId: patient.id,
+        newValues: patient,
+      })
+    }
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: error.message || "Failed to create patient." }
+  }
+
+  revalidatePath("/patients")
+  return { success: true }
+}
+
+// ─── Update Patient ──────────────────────────────────
+export async function updatePatient(
+  patientId: string,
+  formData: FormData
+): Promise<ActionResult> {
+  try {
+    // ✅ مسموح للأدمين والدكتور (والسوبر أدمن)
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    // ── TASK 3 ──
+    await requireUserPermission("patients.edit")
+
+    const existing = await prisma.patient.findFirst({
+      where: { id: patientId, clinicId: clinicId },
+    })
+    if (!existing) return { success: false, error: "Patient not found" }
+
+    const raw = {
+      fullName: formData.get("fullName") as string,
+      phone: (formData.get("phone") as string) || "",
+      email: (formData.get("email") as string) || "",
+      gender: (formData.get("gender") as string) || "",
+      dateOfBirth: (formData.get("dateOfBirth") as string) || "",
+      address: (formData.get("address") as string) || "",
+    }
+
+    const validated = patientUpdateSchema.safeParse(raw)
+    if (!validated.success) {
+      return {
+        success: false,
+        error: "Validation failed",
+        fieldErrors: validated.error.flatten().fieldErrors as Record<string, string[]>,
+      }
+    }
+
+    // ✅ TASK 2 (§8): لو الفورم بعت طبيب مسؤول يتتحقق؛ لو مبعتش بيفضل القديم.
+    const primaryDoctorId = ((formData.get("primaryDoctorId") as string) || "").trim()
+    if (primaryDoctorId) {
+      await requireEligibleDoctor(clinicId, primaryDoctorId)
+    }
+
+    const updatedPatient = await prisma.patient.update({
+      where: { id: patientId },
+      data: {
+        fullName: validated.data.fullName.trim(),
+        phone: validated.data.phone.trim(),
+        email: validated.data.email?.trim() || null,
+        gender: validated.data.gender as Gender,
+        dateOfBirth: new Date(validated.data.dateOfBirth),
+        address: validated.data.address?.trim() || null,
+        ...(primaryDoctorId ? { primaryDoctorId } : {}),
+      },
+    })
+
+    await auditLog({
+      clinicId: clinicId,
+      userId: userId,
+      action: "UPDATE",
+      entityType: "PATIENT",
+      entityId: patientId,
+      oldValues: existing,
+      newValues: updatedPatient,
+    })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to update patient." }
+  }
+
+  revalidatePath("/patients")
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ─── Delete Patient ──────────────────────────────────
+// ✨ TASK 1 FIX: نفس إصلاح src/lib/actions/patients.ts (النسختين كانت
+// متطابقتين والاتنين بيرجعوا "Cannot delete patient." على أي خطأ FK).
+// دلوقتي: عدّ السجلات المرتبطة الحقيقية أولاً — الحذف النهائي للمريض
+// اللي مالوش أي سجلات بس، وغير كده رسالة واضحة + بديل الأرشفة.
+export async function deletePatient(
+  patientId: string
+): Promise<ActionResult<{ canHardDelete: boolean }>> {
+  try {
+    // ✅ مسموح للأدمين بس (والسوبر أدمن)
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    // ── TASK 3 ──
+    await requireUserPermission("patients.delete")
+
+    const existing = await prisma.patient.findFirst({
+      where: { id: patientId, clinicId: clinicId },
+    })
+    if (!existing) return { success: false, error: "Patient not found" }
+
+    // عدّ السجلات المرتبطة (نفس قائمة العلاقات في السكيمة)
+    const [
+      appointments,
+      visits,
+      prescriptions,
+      invoices,
+      payments,
+      labOrders,
+      labReports,
+      attachments,
+      bookings,
+      galleryItems,
+      allergies,
+      medicalHistory,
+      surgicalHistory,
+    ] = await Promise.all([
+      prisma.appointment.count({ where: { patientId } }),
+      prisma.visit.count({ where: { patientId } }),
+      prisma.prescription.count({ where: { patientId } }),
+      prisma.invoice.count({ where: { patientId } }),
+      prisma.payment.count({ where: { invoice: { patientId } } }),
+      prisma.labOrder.count({ where: { patientId } }),
+      prisma.labReport.count({ where: { patientId } }),
+      prisma.attachment.count({ where: { patientId } }),
+      prisma.booking.count({ where: { patientId } }),
+      prisma.galleryItem.count({ where: { patientId } }),
+      prisma.patientAllergy.count({ where: { patientId } }),
+      prisma.patientMedicalHistory.count({ where: { patientId } }),
+      prisma.patientSurgicalHistory.count({ where: { patientId } }),
+    ])
+
+    const total =
+      appointments + visits + prescriptions + invoices + payments + labOrders +
+      labReports + attachments + bookings + galleryItems + allergies +
+      medicalHistory + surgicalHistory
+
+    if (total > 0) {
+      return {
+        success: false,
+        error: "This patient has associated medical or financial records and cannot be permanently deleted. You can archive this patient instead.",
+        data: { canHardDelete: false },
+      }
+    }
+
+    await prisma.patient.delete({
+      where: { id: patientId },
+    })
+
+    await auditLog({
+      clinicId: clinicId,
+      userId: userId,
+      action: "DELETE",
+      entityType: "PATIENT",
+      entityId: patientId,
+      oldValues: existing,
+    })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    if (error?.code === "P2003") {
+      return {
+        success: false,
+        error: "This patient has associated medical or financial records and cannot be permanently deleted. You can archive this patient instead.",
+        data: { canHardDelete: false },
+      }
+    }
+    console.error(error)
+    return { success: false, error: "Cannot delete patient." }
+  }
+
+  revalidatePath("/patients")
+  return { success: true, data: { canHardDelete: true } }
+}
+
+
+FILE: src/app/(dashboard)/waiting-room/page.tsx
+import { auth } from "@/lib/auth"
+import { prisma } from "@/lib/db"
+import { redirect } from "next/navigation"
+import { requireReceptionistPagePermission } from "@/lib/permissions/user-permissions" // ── TASK 3 ──
+import { QueueCard } from "@/components/waiting-room/queue-card"
+import { VisitStatus, PaymentMethod, PaymentWorkflow } from "@prisma/client"
+import type { PaymentStatusInfo } from "@/lib/actions/payment-workflow"
+
+// ══════════════════════════════════════════════════════
+// Helper: Get payment info for a single appointment
+// ══════════════════════════════════════════════════
+async function getAppointmentPaymentStatus(appointmentId: string): Promise<PaymentStatusInfo> {
+  const invoice = await prisma.invoice.findFirst({
+    where: { appointmentId },
+    include: { payments: { where: { method: { not: PaymentMethod.REFUND } } } }
+  })
+
+  if (!invoice) {
+    return { hasInvoice: false, status: "NO_INVOICE", totalAmount: 0, totalPaid: 0, remaining: 0, paymentCount: 0 }
+  }
+
+  const totalPaid = invoice.payments.reduce((sum, p) => sum + Number(p.amount), 0)
+  const remaining = Math.max(0, Number(invoice.amount) - totalPaid)
+
+  let status: PaymentStatusInfo["status"]
+  if (totalPaid >= Number(invoice.amount)) status = "PAID"
+  else if (totalPaid > 0) status = "PARTIALLY_PAID"
+  else status = "UNPAID"
+
+  return { hasInvoice: true, invoiceId: invoice.id, status, invoiceStatus: invoice.status, totalAmount: Number(invoice.amount), totalPaid, remaining, paymentCount: invoice.payments.length }
+}
+
+export default async function WaitingRoomPage() {
+  const session = await auth()
+  if (!session?.user) redirect("/login")
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST"].includes(session.user.role)) redirect("/dashboard")
+  await requireReceptionistPagePermission("waiting_room.view") // ── TASK 3 (spec §21) ──
+
+  const clinicId = session.user.clinicId
+
+  // ═══════════════════════════════════════════════
+  // GET PAYMENT POLICY
+  // ══════════════════════════════════════════════════
+  const settings = await prisma.clinicSettings.findUnique({
+    where: { clinicId },
+    select: { paymentWorkflow: true }
+  })
+  const workflow = (settings?.paymentWorkflow || PaymentWorkflow.PAY_AFTER_VISIT) as PaymentWorkflow
+
+  // ══════════════════════════════════════════════════
+  // FETCH ACTIVE VISITS
+  // ═══ FIX: Exclude COMPLETED status from active query
+  // ══════════════════════════════════════════════════
+  const activeVisitStatuses: VisitStatus[] = [
+    VisitStatus.WAITING, 
+    VisitStatus.WITH_DOCTOR, 
+    VisitStatus.PROCEDURE,
+  ]
+
+  if (workflow !== PaymentWorkflow.PAY_BEFORE_VISIT) {
+    activeVisitStatuses.push(VisitStatus.BILLING)
+  }
+
+  const activeVisits = await prisma.visit.findMany({
+    where: {
+      clinicId,
+      status: { in: activeVisitStatuses },
+    },
+    include: {
+      patient: { select: { id: true, fullName: true } },
+      doctor: { select: { id: true, name: true } },
+      appointment: { select: { id: true, type: true, dateTime: true } },
+    },
+    orderBy: [
+      { priority: "desc" },
+      { queueNumber: "asc" },
+    ],
+  })
+
+  // ════════════════════════════════════════════════════
+  // CALCULATE WAITING POSITION (before serialization)
+  // ══════════════════════════════════════════════
+  const waitingQueue = activeVisits
+    .filter(v => v.status === VisitStatus.WAITING)
+    .sort((a, b) => (a.queueNumber ?? Infinity) - (b.queueNumber ?? Infinity))
+  const waitingPositionMap = new Map<string, number>()
+  waitingQueue.forEach((v, idx) => {
+    waitingPositionMap.set(v.id, idx + 1)
+  })
+
+  // ════════════════════════════════════════════════
+  // ENRICH WITH PAYMENT CONTEXT (per visit)
+  // ════════════════════════════════════════════════
+  const serializedVisits = await Promise.all(activeVisits.map(async (v) => {
+    let paymentInfo: PaymentStatusInfo | null = null
+    let showBillingAction = false
+    let billingActionLabel = ""
+
+    if (v.appointmentId) {
+      paymentInfo = await getAppointmentPaymentStatus(v.appointmentId)
+    }
+
+    if (workflow === PaymentWorkflow.PAY_AFTER_VISIT) {
+      if (v.status === VisitStatus.BILLING) {
+        showBillingAction = true
+        billingActionLabel = "Go to Billing"
+      }
+    } else if (workflow === PaymentWorkflow.SPLIT_PAYMENT) {
+      if (v.status === VisitStatus.BILLING) {
+        showBillingAction = true
+        if (paymentInfo && paymentInfo.remaining > 0) {
+          billingActionLabel = `Complete Payment (${paymentInfo.remaining.toFixed(2)} remaining)`
+        } else {
+          showBillingAction = false
+        }
+      }
+    } else if (workflow === PaymentWorkflow.PAY_BEFORE_VISIT) {
+      showBillingAction = false
+    }
+
+    return {
+      id: v.id,
+      queueNumber: v.queueNumber,
+      patientId: v.patientId,
+      doctorId: v.doctorId,
+      patientName: v.patient.fullName,
+      doctorName: v.doctor.name,
+      appointmentId: v.appointmentId || null,
+      appointmentType: v.appointment?.type || "WALK_IN",
+      priority: v.priority,
+      status: v.status,
+      checkedInAt: v.checkedInAt ? v.checkedInAt.toISOString() : null,
+      scheduledTime: v.appointment?.dateTime?.toISOString() || v.visitDate.toISOString(),
+      paymentInfo,
+      showBillingAction,
+      billingActionLabel,
+      waitingPosition: waitingPositionMap.get(v.id) ?? null,
+    }
+  }))
+
+  const waitingCount = serializedVisits.filter(v => v.status === VisitStatus.WAITING).length
+  const withDoctorCount = serializedVisits.filter(v => v.status === VisitStatus.WITH_DOCTOR).length
+  const procedureCount = serializedVisits.filter(v => v.status === VisitStatus.PROCEDURE).length
+  const billingCount = serializedVisits.filter(v => v.status === VisitStatus.BILLING).length
+
+  return (
+    <div className="space-y-4 md:space-y-6 animate-fade pb-20 md:pb-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Waiting Room</h1>
+          <p className="text-sm text-muted-foreground">
+            Patients currently inside the clinic
+            <span className="text-xs bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-md ml-2 font-mono">
+              {workflow.replace(/_/g, " ")}
+            </span>
+          </p>
+        </div>
+        <div className="flex gap-3">
+          <div className="bg-yellow-50 border border-yellow-200 dark:bg-yellow-950/30 dark:border-yellow-800 rounded-xl px-4 py-2 text-center flex-1 sm:flex-none">
+            <p className="text-2xl font-bold text-yellow-700 dark:text-yellow-300">{waitingCount}</p>
+            <p className="text-xs text-yellow-600 dark:text-yellow-400">Waiting</p>
+          </div>
+          <div className="bg-green-50 border border-green-200 dark:bg-green-950/30 dark:border-green-800 rounded-xl px-4 py-2 text-center flex-1 sm:flex-none">
+            <p className="text-2xl font-bold text-green-700 dark:text-green-300">{withDoctorCount}</p>
+            <p className="text-xs text-green-600 dark:text-green-400">With Doctor</p>
+          </div>
+          {procedureCount > 0 && (
+            <div className="bg-purple-50 border border-purple-200 dark:bg-purple-950/30 dark:border-purple-800 rounded-xl px-4 py-2 text-center flex-1 sm:flex-none">
+              <p className="text-2xl font-bold text-purple-700 dark:text-purple-300">{procedureCount}</p>
+              <p className="text-xs text-purple-600 dark:text-purple-400">Procedure</p>
+            </div>
+          )}
+          {billingCount > 0 && workflow !== PaymentWorkflow.PAY_BEFORE_VISIT && (
+            <div className="bg-orange-50 border border-orange-200 dark:bg-orange-950/30 dark:border-orange-800 rounded-xl px-4 py-2 text-center flex-1 sm:flex-none">
+              <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">{billingCount}</p>
+              <p className="text-xs text-orange-600 dark:text-orange-400">Billing</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {serializedVisits.length === 0 ? (
+        <div className="text-center py-16 text-gray-400 border-2 border-dashed rounded-2xl bg-white/50 dark:bg-[#223247]/50">
+          No patients in the waiting room right now.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+          {serializedVisits.map(visit => (
+            <QueueCard
+              key={visit.id}
+              id={visit.id}
+              queueNumber={visit.queueNumber}
+              patientName={visit.patientName}
+              patientId={visit.patientId}
+              doctorId={visit.doctorId}
+              doctorName={visit.doctorName}
+              appointmentType={visit.appointmentType}
+              appointmentId={visit.appointmentId}
+              priority={visit.priority}
+              status={visit.status}
+              checkedInAt={visit.checkedInAt ? new Date(visit.checkedInAt) : null}
+              scheduledTime={visit.scheduledTime}
+              workflow={workflow}
+              showBillingAction={visit.showBillingAction}
+              billingActionLabel={visit.billingActionLabel}
+              paymentInfo={visit.paymentInfo}
+              clinicId={clinicId}
+              waitingPosition={visit.waitingPosition}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+
+FILE: src/components/waiting-room/queue-card.tsx
+"use client"
+
+import { useState } from "react"
+import { VisitStatus } from "@prisma/client"
+import { updateVisitStatus } from "@/actions/unified-appointment"
+import { useRouter } from "next/navigation"
+import { User, Play, CheckCircle2, CreditCard, Clock } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import type { PaymentStatusInfo } from "@/lib/actions/payment-workflow"
+import { WaitingTimer } from "./waiting-timer"
+import { QuickBillingDialog } from "./quick-billing-dialog"
+import { CompleteVisitDialog } from "./complete-visit-dialog"
+
+type Props = {
+  id: string
+  queueNumber: number | null
+  patientName: string
+  patientId: string
+  doctorId: string
+  doctorName: string
+  appointmentType: string
+  appointmentId: string | null
+  priority: string
+  status: VisitStatus
+  checkedInAt: Date | string | null
+  scheduledTime: Date | string
+  workflow: string
+  showBillingAction: boolean
+  billingActionLabel: string
+  paymentInfo: PaymentStatusInfo | null
+  clinicId: string
+  waitingPosition: number | null
+}
+
+function getStatusConfig(
+  status: VisitStatus,
+  workflow: string,
+  showBillingAction: boolean,
+  billingActionLabel: string,
+  paymentInfo: PaymentStatusInfo | null
+): {
+  label: string
+  color: string
+  nextStatus?: VisitStatus
+  nextLabel?: string
+  actionType?: "status" | "billing" | "pay-complete" | "none"
+} {
+  const isPreVisit = workflow === "PAY_BEFORE_VISIT"
+  const isSplit = workflow === "SPLIT_PAYMENT"
+  const isAfter = workflow === "PAY_AFTER_VISIT"
+
+  switch (status) {
+    case VisitStatus.WAITING:
+      return {
+        label: "Waiting",
+        color: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200",
+        nextStatus: VisitStatus.WITH_DOCTOR,
+        nextLabel: "Call Patient",
+        actionType: "status",
+      }
+
+    case VisitStatus.WITH_DOCTOR:
+      return {
+        label: "With Doctor",
+        color: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200",
+        nextStatus: VisitStatus.PROCEDURE,
+        nextLabel: "To Procedure",
+        actionType: "status",
+      }
+
+    case VisitStatus.PROCEDURE: {
+      if (isPreVisit) {
+        return {
+          label: "Procedure",
+          color: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200",
+          nextStatus: VisitStatus.COMPLETED,
+          nextLabel: "Complete Visit",
+          actionType: "status",
+        }
+      }
+
+      if (isAfter) {
+        return {
+          label: "Procedure",
+          color: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200",
+          nextLabel: "Complete & Bill",
+          actionType: "pay-complete",
+        }
+      }
+
+      // ═══ CRITICAL BUG FIX FOR SPLIT PAYMENT ═══
+      if (isSplit) {
+        // ALWAYS open the dialog. We cannot assume no extra services were performed 
+        // just because the pre-visit payment left $0 outstanding.
+        return {
+          label: "Procedure",
+          color: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200",
+          nextLabel: "Complete & Bill",
+          actionType: "pay-complete",
+        }
+      }
+
+      if (showBillingAction) {
+        return {
+          label: "Procedure",
+          color: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200",
+          nextStatus: VisitStatus.BILLING,
+          nextLabel: "To Billing",
+          actionType: "billing",
+        }
+      }
+
+      return {
+        label: "Procedure",
+        color: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200",
+        nextStatus: VisitStatus.COMPLETED,
+        nextLabel: "Complete Visit",
+        actionType: "status",
+      }
+    }
+
+    case VisitStatus.BILLING: {
+      // ═══ CRITICAL BUG FIX FOR SPLIT PAYMENT ═══
+      if (isSplit) {
+        return {
+          label: "Billing",
+          color: "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200",
+          nextLabel: "Finalize Services & Payment",
+          actionType: "pay-complete",
+        }
+      }
+
+      if (showBillingAction) {
+        return {
+          label: "Billing",
+          color: "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200",
+          nextStatus: VisitStatus.COMPLETED,
+          nextLabel: billingActionLabel || "Complete Payment",
+          actionType: "billing",
+        }
+      }
+
+      return {
+        label: "Finalizing",
+        color: "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200",
+        nextStatus: VisitStatus.COMPLETED,
+        nextLabel: "Complete Visit",
+        actionType: "status",
+      }
+    }
+
+    case VisitStatus.COMPLETED:
+      return {
+        label: "Completed",
+        color: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+        actionType: "none",
+      }
+
+    default:
+      return {
+        label: status,
+        color: "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200",
+        actionType: "none",
+      }
+  }
+}
+
+export function QueueCard({
+  id,
+  queueNumber,
+  patientName,
+  patientId,
+  doctorId,
+  doctorName,
+  appointmentType,
+  appointmentId,
+  priority,
+  status,
+  checkedInAt,
+  scheduledTime,
+  workflow,
+  showBillingAction,
+  billingActionLabel,
+  paymentInfo,
+  clinicId,
+  waitingPosition,
+}: Props) {
+  const router = useRouter()
+  const isEmergency = priority === "URGENT"
+  const config = getStatusConfig(status, workflow, showBillingAction, billingActionLabel, paymentInfo)
+
+  const [showPayDialog, setShowPayDialog] = useState(false)
+
+  const handleStatusChange = async () => {
+    if (!config.nextStatus) return
+
+    if (config.actionType === "billing") {
+      router.push(
+        `/invoices/new?visitId=${id}&patientId=${patientId}&doctorId=${doctorId}&appointmentId=${appointmentId || ""}`
+      )
+      return
+    }
+
+    if (config.actionType === "pay-complete") {
+      setShowPayDialog(true)
+      return
+    }
+
+    const result = await updateVisitStatus(id, config.nextStatus)
+    if (result.success) {
+      router.refresh()
+    }
+  }
+
+  const paymentDisplay = (() => {
+    if (!paymentInfo || !paymentInfo.hasInvoice) return null
+
+    if (paymentInfo.status === "PAID") {
+      return (
+        <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+          <CheckCircle2 className="h-3 w-3" />
+          <span>Pre-visit payment completed</span>
+        </div>
+      )
+    }
+
+    if (paymentInfo.status === "PARTIALLY_PAID") {
+      return (
+        <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+          <CreditCard className="h-3 w-3" />
+          <span>
+            Partial: {paymentInfo.totalPaid.toFixed(0)}/{paymentInfo.totalAmount.toFixed(0)}
+          </span>
+        </div>
+      )
+    }
+
+    return null
+  })()
+
+  return (
+    <div
+      className={`bg-white dark:bg-[#223247] rounded-2xl border-2 p-5 shadow-sm transition-all ${
+        isEmergency
+          ? "border-red-400 dark:border-red-700"
+          : "border-gray-100 dark:border-gray-700"
+      }`}
+    >
+      <div className="flex justify-between items-start mb-4">
+        <div>
+          <h3 className="font-bold text-gray-900 dark:text-gray-100">
+            {patientName}
+          </h3>
+          <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1 mt-1">
+            <User className="h-3 w-3" /> Dr. {doctorName}
+          </p>
+        </div>
+        <Badge className={`${config.color} border-0`}>
+          {config.label}
+        </Badge>
+      </div>
+
+      <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 mb-3 bg-gray-50 dark:bg-gray-800 p-2 rounded-lg">
+        <Clock className="h-4 w-4 text-gray-400" />
+        <WaitingTimer
+          scheduledTime={scheduledTime}
+          checkedInAt={checkedInAt}
+          isEmergency={isEmergency}
+        />
+        <div className="ml-auto flex items-center gap-2">
+          {queueNumber != null && (
+            <span className="font-bold text-slate-700 dark:text-slate-300 text-xs bg-slate-100 dark:bg-slate-700 px-2 py-0.5 rounded-md" title="Daily queue token — does not change when patients leave">
+              A{queueNumber}
+            </span>
+          )}
+          {waitingPosition != null && (
+            <span className="font-bold text-blue-600 dark:text-blue-400 text-xs bg-blue-50 dark:bg-blue-950/30 px-2 py-0.5 rounded-md" title="Current position among waiting patients">
+              #{waitingPosition}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {paymentDisplay && (
+        <div className="mb-3">{paymentDisplay}</div>
+      )}
+
+      {appointmentType && appointmentType !== "WALK_IN" && (
+        <div className="mb-3">
+          <span className="text-[10px] uppercase tracking-wider text-gray-400 dark:text-gray-500 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded">
+            {appointmentType.replace(/_/g, " ")}
+          </span>
+        </div>
+      )}
+
+      {config.actionType !== "none" && config.nextLabel && (
+        <div className="flex gap-2">
+          {config.actionType === "status" && (
+            <button
+              onClick={handleStatusChange}
+              className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors"
+            >
+              <Play className="h-4 w-4" /> {config.nextLabel}
+            </button>
+          )}
+
+          {config.actionType === "billing" && (
+            <button
+              onClick={handleStatusChange}
+              className="flex-1 flex items-center justify-center gap-2 bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-orange-700 transition-colors"
+            >
+              <CreditCard className="h-4 w-4" /> {config.nextLabel}
+            </button>
+          )}
+
+          {config.actionType === "pay-complete" && (
+            <button
+              onClick={() => setShowPayDialog(true)}
+              className="flex-1 flex items-center justify-center gap-2 bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-orange-700 transition-colors"
+            >
+              <CreditCard className="h-4 w-4" /> {config.nextLabel}
+            </button>
+          )}
+        </div>
+      )}
+
+      {status === VisitStatus.COMPLETED && (
+        <div className="flex items-center justify-center gap-2 text-emerald-600 dark:text-emerald-400 text-sm font-medium py-2">
+          <CheckCircle2 className="h-4 w-4" />
+          Visit Completed
+        </div>
+      )}
+
+      {workflow === "SPLIT_PAYMENT" ? (
+        <CompleteVisitDialog
+          visitId={id}
+          patientId={patientId}
+          doctorId={doctorId}
+          patientName={patientName}
+          appointmentId={appointmentId}
+          clinicId={clinicId}
+          branchId={undefined}
+          existingInvoice={paymentInfo?.hasInvoice ? {
+            invoiceId: paymentInfo.invoiceId!,
+            totalAmount: paymentInfo.totalAmount,
+            totalPaid: paymentInfo.totalPaid,
+            remaining: paymentInfo.remaining,
+            status: paymentInfo.status,
+          } : undefined}
+          open={showPayDialog}
+          onOpenChange={setShowPayDialog}
+        />
+      ) : (
+        <QuickBillingDialog
+          visitId={id}
+          patientId={patientId}
+          doctorId={doctorId}
+          patientName={patientName}
+          appointmentId={appointmentId}
+          clinicId={clinicId}
+          existingInvoice={undefined}
+          open={showPayDialog}
+          onOpenChange={setShowPayDialog}
+        />
+      )}
+    </div>
+  )
+}
+
+
+FILE: src/components/waiting-room/waiting-room-client.tsx
+"use client"
+
+import { useState } from "react"
+import { VisitStatus } from "@prisma/client"
+import { updateVisitStatus } from "@/actions/unified-appointment"
+import { useRouter } from "next/navigation"
+import { User, Clock, Play, CheckCircle2, CreditCard } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import type { PaymentStatusInfo } from "@/lib/actions/payment-workflow"
+import { WaitingTimer } from "./waiting-timer"
+
+type WaitingVisit = {
+  id: string
+  queueNumber: number | null
+  patientName: string
+  patientId: string
+  doctorId: string
+  doctorName: string
+  appointmentType: string
+  appointmentId: string | null
+  priority: string
+  status: VisitStatus
+  checkedInAt: Date | string | null
+  visitDate: Date | string
+  workflow: string
+  showBillingAction: boolean
+  billingActionLabel: string
+  paymentInfo: PaymentStatusInfo | null
+  appointmentDateTime?: Date | string | null
+  waitingPosition?: number | null
+}
+
+type Props = {
+  visits: WaitingVisit[]
+}
+
+const visitStatusConfig: Record<string, { label: string; color: string; nextStatus?: VisitStatus; nextLabel?: string }> = {
+  WAITING: { label: "Waiting", color: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200", nextStatus: VisitStatus.WITH_DOCTOR, nextLabel: "Call Patient" },
+  WITH_DOCTOR: { label: "With Doctor", color: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200", nextStatus: VisitStatus.PROCEDURE, nextLabel: "To Procedure" },
+  PROCEDURE: { label: "Procedure", color: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200", nextStatus: VisitStatus.BILLING, nextLabel: "To Billing" },
+  BILLING: { label: "Billing", color: "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200" },
+  COMPLETED: { label: "Completed", color: "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200" },
+}
+
+export function WaitingRoomClient({ visits }: Props) {
+  const router = useRouter()
+
+  const handleStatusChange = async (visitId: string, newStatus: VisitStatus) => {
+    const result = await updateVisitStatus(visitId, newStatus)
+    if (result.success) {
+      router.refresh()
+    }
+  }
+
+  if (visits.length === 0) {
+    return (
+      <div className="text-center py-20 bg-white dark:bg-[#223247]/50 rounded-2xl border">
+        <Clock className="h-12 w-12 mx-auto text-gray-300 mb-4" />
+        <h2 className="text-xl font-semibold text-gray-600 dark:text-gray-300">No Patients Waiting</h2>
+        <p className="text-sm text-gray-400 mt-1">The waiting room is empty right now.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {visits.map((visit) => {
+        const config = visitStatusConfig[visit.status] || visitStatusConfig.WAITING
+        const isEmergency = visit.priority === "URGENT"
+
+        return (
+          <div
+            key={visit.id}
+            className={`bg-white dark:bg-[#223247] rounded-2xl border-2 p-5 shadow-sm transition-all ${
+              isEmergency ? "border-red-400 dark:border-red-700" : "border-gray-100 dark:border-gray-700"
+            }`}
+          >
+            <div className="flex justify-between items-start mb-4">
+              <div>
+                <h3 className="font-bold text-gray-900 dark:text-gray-100">{visit.patientName}</h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1 mt-1">
+                  <User className="h-3 w-3" /> Dr. {visit.doctorName}
+                </p>
+              </div>
+              <Badge className={`${config.color} border-0`}>{config.label}</Badge>
+            </div>
+
+            <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 mb-3 bg-gray-50 dark:bg-gray-800 p-2 rounded-lg">
+              <Clock className="h-4 w-4 text-gray-400" />
+              <WaitingTimer
+                scheduledTime={visit.appointmentDateTime || visit.visitDate}
+                checkedInAt={visit.checkedInAt}
+                isEmergency={isEmergency}
+              />
+              <div className="ml-auto flex items-center gap-2">
+                {visit.queueNumber != null && (
+                  <span className="font-bold text-slate-700 dark:text-slate-300 text-xs bg-slate-100 dark:bg-slate-700 px-2 py-0.5 rounded-md" title="Daily queue token">
+                    A{visit.queueNumber}
+                  </span>
+                )}
+                {visit.waitingPosition != null && (
+                  <span className="font-bold text-blue-600 dark:text-blue-400 text-xs bg-blue-50 dark:bg-blue-950/30 px-2 py-0.5 rounded-md" title="Current position among waiting patients">
+                    #{visit.waitingPosition}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {visit.paymentInfo && visit.paymentInfo.hasInvoice && (
+              <div className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+                Payment: {visit.paymentInfo.status === "PAID" ? "✅ Paid" : visit.paymentInfo.status === "PARTIALLY_PAID" ? `⚡ ${visit.paymentInfo.totalPaid.toFixed(0)}/${visit.paymentInfo.totalAmount.toFixed(0)}` : "❌ Unpaid"}
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              {config.nextStatus && (
+                <button
+                  onClick={() => handleStatusChange(visit.id, config.nextStatus!)}
+                  className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors"
+                >
+                  <Play className="h-4 w-4" /> {config.nextLabel}
+                </button>
+              )}
+
+              {visit.showBillingAction && (
+                <button
+                  onClick={() => router.push(`/invoices/new?visitId=${visit.id}&patientId=${visit.patientId}&doctorId=${visit.doctorId}&appointmentId=${visit.appointmentId || ""}`)}
+                  className="flex-1 flex items-center justify-center gap-2 bg-orange-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-orange-700 transition-colors"
+                >
+                  <CreditCard className="h-4 w-4" /> {visit.billingActionLabel || "Bill"}
+                </button>
+              )}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+
+FILE: src/components/appointments/check-in-button.tsx
+"use client"
+
+import { useTransition, useState } from "react"
+import { useRouter } from "next/navigation"
+import { completePreVisitCheckIn } from "@/lib/actions/visits"
+import { finalizeWaitingRoomEntry } from "@/lib/actions/payment-workflow"
+import { PreVisitPaymentDialog } from "./pre-visit-payment-dialog"
+import { Button } from "@/components/ui/button"
+import { LogIn, Loader2 } from "lucide-react"
+import { toast } from "sonner"
+
+type ExistingInvoice = {
+  invoiceId: string
+  totalAmount: number
+  totalPaid: number
+  remaining: number
+  status: string
+}
+
+type Props = {
+  appointmentId: string
+  patientId: string
+  patientName: string
+  clinicId: string
+  branchId?: string
+  isEmergency?: boolean
+}
+
+export function CheckInButton({
+  appointmentId,
+  patientId,
+  patientName,
+  clinicId,
+  branchId,
+  isEmergency = false,
+}: Props) {
+  const router = useRouter()
+  const [isPending, startTransition] = useTransition()
+  const [showPaymentDialog, setShowPaymentDialog] = useState(false)
+  const [paymentPolicy, setPaymentPolicy] = useState("")
+  const [existingInvoice, setExistingInvoice] = useState<ExistingInvoice | null>(null)
+
+  async function handleCheckIn() {
+    startTransition(async () => {
+      const result = await completePreVisitCheckIn({
+        appointmentId,
+        isEmergency,
+      })
+
+      if (result.success) {
+        toast.success("Patient checked in successfully")
+        router.push("/waiting-room")
+        router.refresh()
+      } 
+      // ═══ SPLIT_PAYMENT: Has remaining balance → show dialog ═══
+      else if (result.error === "SPLIT_PRE_VISIT_PAYMENT_REQUIRED" && result.splitPaymentData) {
+        const { invoiceTotal, totalPaid, remaining } = result.splitPaymentData
+
+        // ═══ If remaining = 0, skip dialog and enter directly ═══
+        if (remaining <= 0) {
+          const finalizeResult = await finalizeWaitingRoomEntry({
+            appointmentId,
+            isEmergency,
+          })
+          if (finalizeResult.success) {
+            toast.success("Patient checked in successfully")
+            router.push("/waiting-room")
+            router.refresh()
+          } else {
+            toast.error(finalizeResult.error || "Check-in failed")
+          }
+          return
+        }
+
+        setExistingInvoice({
+          invoiceId: result.splitPaymentData.invoiceId,
+          totalAmount: invoiceTotal,
+          totalPaid,
+          remaining,
+          status: totalPaid > 0 ? "PARTIALLY_PAID" : "UNPAID",
+        })
+        setPaymentPolicy("SPLIT_PAYMENT")
+        setShowPaymentDialog(true)
+      } 
+      // ═══ PAY_BEFORE_VISIT: unchanged ═══
+      else if (result.error === "PAYMENT_REQUIRED") {
+        setPaymentPolicy("PAY_BEFORE_VISIT")
+        setExistingInvoice(null)
+        setShowPaymentDialog(true)
+      } 
+      else {
+        toast.error(result.error || "Check-in failed")
+      }
+    })
+  }
+
+  function handlePaymentComplete(success: boolean) {
+    setShowPaymentDialog(false)
+
+    if (success) {
+      startTransition(async () => {
+        // ═══ SPLIT_PAYMENT: Use finalizeWaitingRoomEntry (NOT completePreVisitCheckIn again) ═══
+        if (paymentPolicy === "SPLIT_PAYMENT") {
+          const finalizeResult = await finalizeWaitingRoomEntry({
+            appointmentId,
+            isEmergency,
+          })
+
+          if (finalizeResult.success) {
+            toast.success("Payment recorded & patient checked in")
+            router.push("/waiting-room")
+            router.refresh()
+          } else {
+            toast.error(finalizeResult.error || "Payment recorded but check-in failed")
+            router.refresh()
+          }
+          return
+        }
+
+        // ═══ PAY_BEFORE_VISIT: Original logic — unchanged ═══
+        const result = await completePreVisitCheckIn({
+          appointmentId,
+          isEmergency,
+        })
+
+        if (result.success) {
+          toast.success("Payment recorded & patient checked in")
+          router.push("/waiting-room")
+          router.refresh()
+        } else if (result.paymentRequired && result.paymentStatus) {
+          toast.info("Partial payment recorded. More payment required.")
+          if (result.paymentStatus.hasInvoice && result.paymentStatus.invoiceId) {
+            setExistingInvoice({
+              invoiceId: result.paymentStatus.invoiceId,
+              totalAmount: result.paymentStatus.totalAmount,
+              totalPaid: result.paymentStatus.totalPaid,
+              remaining: result.paymentStatus.remaining,
+              status: result.paymentStatus.status,
+            })
+          }
+          setPaymentPolicy("PAY_BEFORE_VISIT")
+          setShowPaymentDialog(true)
+          router.refresh()
+        } else {
+          toast.error(result.error || "Payment recorded but check-in failed")
+          router.refresh()
+        }
+      })
+    }
+  }
+
+  return (
+    <>
+      <Button
+        onClick={handleCheckIn}
+        disabled={isPending}
+        size="sm"
+        className="rounded-md bg-teal-100 dark:bg-teal-950/50 px-2 py-1 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-200 dark:hover:bg-teal-900/50 h-7"
+      >
+        {isPending ? (
+          <Loader2 className="h-3 w-3 animate-spin mr-1" />
+        ) : (
+          <LogIn className="h-3 w-3 mr-1" />
+        )}
+        Check-in
+      </Button>
+
+      <PreVisitPaymentDialog
+        open={showPaymentDialog}
+        onOpenChange={setShowPaymentDialog}
+        onPaymentComplete={handlePaymentComplete}
+        appointmentId={appointmentId}
+        patientId={patientId}
+        patientName={patientName}
+        clinicId={clinicId}
+        branchId={branchId}
+        paymentPolicy={paymentPolicy}
+        existingInvoice={existingInvoice}
+      />
+    </>
+  )
+}
+
+
+FILE: src/components/appointments/appointment-form.tsx
+"use client"
+
+import { useTransition, useState } from "react"
+import { useRouter } from "next/navigation"
+import { createAppointment, updateAppointment } from "@/actions/appointments"
+import { PreVisitPaymentDialog } from "@/components/appointments/pre-visit-payment-dialog"
+import type { ActionResult } from "@/types"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { FormGrid, FormFullWidth } from "@/components/ui/form-grid"
+import { FormSection } from "@/components/ui/form-section"
+import { toast } from "sonner"
+
+type PatientOption = { id: string; fullName: string }
+type DoctorOption = { id: string; name: string }
+
+type AppointmentData = {
+  id?: string
+  patientId: string
+  doctorId: string
+  dateTime: Date
+  notes?: string | null
+}
+
+type Props = {
+  patients: PatientOption[]
+  doctors: DoctorOption[]
+  appointment?: AppointmentData
+  clinicId?: string
+  branchId?: string
+}
+
+function toLocalDateString(date: Date): string {
+  const d = new Date(date)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+
+function toLocalTimeString(date: Date): string {
+  const d = new Date(date)
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+}
+
+export function AppointmentForm({ patients, doctors, appointment, clinicId, branchId }: Props) {
+  const router = useRouter()
+  const [isPending, startTransition] = useTransition()
+  const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
+
+  // ═══ Payment Dialog State ═══
+  const [showPaymentDialog, setShowPaymentDialog] = useState(false)
+  const [pendingPayment, setPendingPayment] = useState<{
+  appointmentId: string
+  patientId: string
+  patientName: string
+  policy: string
+  allowZeroPayment?: boolean
+} | null>(null)
+
+  const isEdit = !!appointment?.id
+
+  function handleResult(result: ActionResult) {
+    if (!result.success) {
+      setError(result.error || "Something went wrong")
+      setFieldErrors(result.fieldErrors || {})
+      toast.error(result.error || "Something went wrong")
+      return
+    }
+
+    // ═══ Check if pre-visit payment is required ═══
+    if (result.requiresPayment && result.appointmentId) {
+      const selectedPatient = patients.find(p => p.id === (appointment?.patientId || ""))
+      setPendingPayment({
+        appointmentId: result.appointmentId,
+        patientId: appointment?.patientId || "",
+        patientName: selectedPatient?.fullName || "Patient",
+        policy: result.paymentPolicy || "PAY_BEFORE_VISIT",
+        allowZeroPayment: result.paymentPolicy === "SPLIT_PAYMENT",
+      })
+      setShowPaymentDialog(true)
+      return
+    }
+
+    // No payment required — redirect normally
+    toast.success(isEdit ? "Appointment updated successfully" : "Appointment scheduled successfully")
+    router.push("/appointments")
+    router.refresh()
+  }
+
+  function handlePaymentComplete(success: boolean) {
+    setShowPaymentDialog(false)
+    setPendingPayment(null)
+    if (success) {
+      toast.success("Payment recorded — appointment confirmed")
+      router.push("/appointments")
+      router.refresh()
+    }
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError(null)
+    setFieldErrors({})
+    const formData = new FormData(e.currentTarget)
+
+    startTransition(async () => {
+      if (isEdit && appointment?.id) {
+        const result = await updateAppointment(appointment.id, formData)
+        handleResult(result)
+      } else {
+        const result = await createAppointment(formData)
+        handleResult(result)
+      }
+    })
+  }
+
+  function fieldError(name: string): string | undefined {
+    return fieldErrors[name]?.[0]
+  }
+
+  const premiumSelectClasses = "flex h-10 w-full rounded-xl border border-input bg-white/90 dark:bg-[#223247]/50 backdrop-blur-sm px-4 py-2 text-sm shadow-sm ring-offset-background transition-all focus:outline-none focus:border-[#6B9CFF] focus:shadow-[0_0_0_4px_rgba(107,156,255,0.12)] hover:border-muted-foreground/30 appearance-none cursor-pointer disabled:opacity-50"
+
+  return (
+    <>
+      <form onSubmit={handleSubmit} className="max-w-2xl space-y-8 pb-28 md:pb-0 animate-fade-in-up">
+        {error && (
+          <div className="rounded-xl bg-destructive/10 p-4 text-sm text-destructive border border-destructive/20 flex items-start gap-3 shadow-sm">
+            <span className="font-bold">Error:</span> {error}
+          </div>
+        )}
+
+        <FormSection title="Appointment Details" description="Select the patient, doctor, and preferred schedule." variant="patient">
+          <div className="space-y-2">
+            <Label htmlFor="patientId">Patient <span className="text-destructive">*</span></Label>
+            <select
+              id="patientId"
+              name="patientId"
+              defaultValue={appointment?.patientId ?? ""}
+              required
+              className={premiumSelectClasses}
+              aria-invalid={!!fieldError("patientId")}
+            >
+              <option value="" disabled>Select Patient...</option>
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>{p.fullName}</option>
+              ))}
+            </select>
+            {fieldError("patientId") && <p className="text-xs font-medium text-destructive mt-1">{fieldError("patientId")}</p>}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="doctorId">Doctor <span className="text-destructive">*</span></Label>
+            <select
+              id="doctorId"
+              name="doctorId"
+              defaultValue={appointment?.doctorId ?? ""}
+              required
+              className={premiumSelectClasses}
+              aria-invalid={!!fieldError("doctorId")}
+            >
+              <option value="" disabled>Select Doctor...</option>
+              {doctors.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </select>
+            {fieldError("doctorId") && <p className="text-xs font-medium text-destructive mt-1">{fieldError("doctorId")}</p>}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="date">Date <span className="text-destructive">*</span></Label>
+            <Input
+              id="date"
+              name="date"
+              type="date"
+              defaultValue={appointment ? toLocalDateString(appointment.dateTime) : ""}
+              required
+              aria-invalid={!!fieldError("date")}
+            />
+            {fieldError("date") && <p className="text-xs font-medium text-destructive mt-1">{fieldError("date")}</p>}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="time">Time <span className="text-destructive">*</span></Label>
+            <Input
+              id="time"
+              name="time"
+              type="time"
+              defaultValue={appointment ? toLocalTimeString(appointment.dateTime) : ""}
+              required
+              aria-invalid={!!fieldError("time")}
+            />
+            {fieldError("time") && <p className="text-xs font-medium text-destructive mt-1">{fieldError("time")}</p>}
+          </div>
+
+          <FormFullWidth className="space-y-2">
+            <Label htmlFor="notes">Notes</Label>
+            <Textarea
+              id="notes"
+              name="notes"
+              rows={3}
+              defaultValue={appointment?.notes ?? ""}
+              placeholder="Any specific details or symptoms..."
+            />
+            {fieldError("notes") && <p className="text-xs font-medium text-destructive mt-1">{fieldError("notes")}</p>}
+          </FormFullWidth>
+        </FormSection>
+
+        <div className="sticky-form-footer bg-white/80 dark:bg-[#17212F]/80 border-t border-border p-4 -mx-4 sm:-mx-6 sm:px-6 -mb-4 sm:-mb-6 md:static md:bg-transparent md:border-0 md:p-0 flex items-center gap-3 rounded-b-[24px] md:rounded-none">
+          <Button type="submit" disabled={isPending} isLoading={isPending} className="flex-1 md:flex-none shadow-[0_4px_12px_rgba(107,156,255,0.20)] hover:-translate-y-0.5 hover:shadow-xl transition-all duration-200">
+            {isEdit ? "Update Appointment" : "Schedule Appointment"}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => router.back()} className="flex-1 md:flex-none rounded-xl border-border bg-white dark:bg-[#223247]">Cancel</Button>
+        </div>
+      </form>
+
+      {/* ═══ Pre-Visit Payment Dialog ═══ */}
+      {pendingPayment && (
+        <PreVisitPaymentDialog
+          open={showPaymentDialog}
+          onOpenChange={setShowPaymentDialog}
+          appointmentId={pendingPayment.appointmentId}
+          patientId={pendingPayment.patientId}
+          patientName={pendingPayment.patientName}
+          clinicId={clinicId || ""}
+          branchId={branchId}
+          paymentPolicy={pendingPayment.policy}
+        />
+      )}
+    </>
+  )
+}
+
+
+FILE: src/app/(dashboard)/patients/[id]/page.tsx
+import { prisma } from "@/lib/db"
+import { requireRole } from "@/lib/permissions"
+import { redirect, notFound } from "next/navigation"
+import Link from "next/link"
+import { PatientDeleteButton } from "@/components/patients/patient-delete-button"
+import { ActivityTimeline } from "@/components/audit/activity-timeline"
+import { getEntityTimeline } from "@/lib/actions/audit"
+import { EmptyState } from "@/components/shared/empty-state"
+import { ArrowLeft, Stethoscope, Pencil, CalendarDays, FileText, Pill, History, Upload, Activity, Phone, Mail, MapPin, Clock, ImagePlus, Receipt, FlaskConical } from "lucide-react"
+import { PatientProfileHeader } from "@/components/patients/patient-profile-header"
+import { PatientSummaryCards } from "@/components/patients/patient-summary-cards"
+import { getPatientGallery } from "@/actions/gallery"
+import { PatientGallery } from "@/components/patients/patient-gallery"
+import { PatientHistorySection } from "@/components/patients/patient-history-section"
+import { PatientTabs } from "@/components/patients/patient-tabs"
+import { hasFeature } from "@/lib/services/feature-gate"
+import { PatientLabHistory } from "@/components/patients/patient-lab-history"
+
+export default async function PatientDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  let session
+  try {
+    session = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST")
+  } catch (error) {
+    if ((error as any)?.name === "AuthenticationError") redirect("/login")
+    if ((error as any)?.name === "AuthorizationError") redirect("/dashboard")
+    throw error
+  }
+
+  const { id } = await params
+  const userRole = session.role
+
+  // ✅ التحقق من صلاحية الـ Gallery قبل جلب البيانات (توفيراً للموارد)
+  const galleryAccess = await hasFeature(session.clinicId, "GALLERY")
+
+  const [patient, timeline, galleryData, clinic] = await Promise.all([
+    prisma.patient.findFirst({
+      where: { id: id, clinicId: session.clinicId },
+      include: {
+        _count: { select: { visits: true, prescriptions: true, attachments: true, invoices: true } },
+        visits: { take: 3, orderBy: { visitDate: "desc" }, include: { doctor: { select: { name: true } }, _count: { select: { complaints: true } } } },
+        attachments: { take: 4, orderBy: { createdAt: "desc" }, include: { uploadedBy: { select: { name: true } } } },
+        ...(userRole === "SUPER_ADMIN" || userRole === "ADMIN" || userRole === "DOCTOR" ? {
+          prescriptions: { take: 4, orderBy: { createdAt: "desc" }, include: { doctor: { select: { name: true } }, _count: { select: { items: true } } } },
+        } : {}),
+        allergies: { orderBy: { createdAt: "desc" } },
+        medicalHistory: { orderBy: { createdAt: "desc" } },
+        surgicalHistory: { orderBy: { createdAt: "desc" } },
+      },
+    }),
+    getEntityTimeline("PATIENT", id),
+    // ✅ لو مش عنده صلاحية، نرجع null عشان نوفر لود على الداتابيز
+    galleryAccess ? getPatientGallery(id) : Promise.resolve(null),
+    session.clinicId ? prisma.clinic.findUnique({ where: { id: session.clinicId }, select: { name: true, settings: { select: { logoUrl: true, clinicName: true } } } }) : Promise.resolve(null)
+  ])
+
+  if (!patient) notFound()
+
+  const isDoctor = userRole === "DOCTOR"
+  const isReception = userRole === "RECEPTIONIST"
+  // من يستطيع رؤية الأقسام الطبية (بما في ذلك الوصفات)
+  const canViewMedical = userRole === "SUPER_ADMIN" || userRole === "ADMIN" || isDoctor || isReception
+  // من يستطيع إنشاء/تعديل الأقسام الطبية
+  const canEditMedical = userRole === "SUPER_ADMIN" || userRole === "ADMIN" || isDoctor
+  const isBilling = userRole === "SUPER_ADMIN" || userRole === "ADMIN" || isReception
+  const isAdmin = userRole === "SUPER_ADMIN" || userRole === "ADMIN"
+  const showEdit = canEditMedical
+  const showDelete = isAdmin
+  const canAddVisit = canEditMedical
+  const canUpload = canEditMedical || isReception
+
+  function formatDate(date: Date | string | null | undefined): string {
+    if (!date) return "—"
+    try { const d = new Date(date); if (isNaN(d.getTime())) return "—"; return new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" }).format(d) } catch { return "—" }
+  }
+
+  function formatDateTime(date: Date | string | null | undefined): string {
+    if (!date) return "—"
+    try { const d = new Date(date); if (isNaN(d.getTime())) return "—"; return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }).format(d) } catch { return "—" }
+  }
+
+  function genderLabel(g: string | null): string {
+    if (!g) return "—"
+    return g === "MALE" ? "Male" : g === "FEMALE" ? "Female" : "Other"
+  }
+
+  const calculateAge = (dob: Date | null) => {
+    if (!dob) return 0
+    const today = new Date(); const birthDate = new Date(dob); let age = today.getFullYear() - birthDate.getFullYear(); const m = today.getMonth() - birthDate.getMonth(); if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) age--; return age
+  }
+
+  return (
+    <div className="space-y-4 sm:space-y-6 md:space-y-8 animate-fade pb-10 min-w-0 overflow-hidden">
+      <div>
+        <Link href="/patients" className="inline-flex items-center text-sm text-muted-foreground hover:text-[#6B9CFF] transition-colors mb-2">
+          <ArrowLeft className="mr-1 h-3 w-3" /> Back to Patients
+        </Link>
+      </div>
+
+      <PatientProfileHeader 
+        name={patient.fullName}
+        patientId={patient.id.substring(0, 8).toUpperCase()}
+        age={calculateAge(patient.dateOfBirth)}
+        gender={genderLabel(patient.gender)}
+        phone={patient.phone || "—"}
+        email={patient.email || undefined}
+        lastVisit={patient.visits.length > 0 ? formatDateTime(patient.visits[0].visitDate) : "No visits yet"}
+      />
+
+      {/* Action Buttons */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 -mt-2">
+        {canAddVisit && (
+          <Link href={`/patients/${patient.id}/visits/new`} className="sm:inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5BC0BE] to-[#6B9CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:-translate-y-0.5 transition-all duration-200">
+            <Stethoscope className="h-4 w-4" /> New Visit
+          </Link>
+        )}
+        {canViewMedical && (
+          <Link href={`/patients/${patient.id}/prescriptions/new`} className="sm:inline-flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-[#223247] border px-5 py-2.5 text-sm font-semibold text-foreground hover:shadow-md transition-all">
+            <Pill className="h-4 w-4 text-[#6B9CFF]" /> Prescription
+          </Link>
+        )}
+        {canUpload && (
+          <Link href={`/patients/${patient.id}/attachments`} className="sm:inline-flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-[#223247] border border-dashed px-5 py-2.5 text-sm font-medium text-muted-foreground hover:text-[#5BC0BE] transition-all">
+            <Upload className="h-4 w-4" /> Upload File
+          </Link>
+        )}
+        <div className="flex-1 hidden sm:block"></div>
+        <div className="flex gap-2 justify-end">
+          {showEdit && <Link href={`/patients/edit/${patient.id}`} className="inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium hover:bg-muted transition-colors"><Pencil className="h-3.5 w-3.5" /> Edit</Link>}
+          {showDelete && <PatientDeleteButton patientId={patient.id} patientName={patient.fullName} />}
+        </div>
+      </div>
+
+      {/* Summary Cards — hide invoice count for DOCTOR */}
+      <PatientSummaryCards 
+        visits={patient._count.visits} 
+        prescriptions={patient._count.prescriptions} 
+        invoices={isDoctor ? 0 : patient._count.invoices} 
+        outstanding={0} 
+      />
+
+      <div className="p-3 sm:p-6 md:p-8 rounded-[20px] sm:rounded-[24px] bg-gradient-to-br from-white/95 to-[#F0F8FF]/95 dark:from-[#223247] dark:to-[#1D2A3B] border border-[rgba(148,163,184,0.1)] dark:border-[rgba(255,255,255,0.06)] shadow-[0_10px_25px_rgba(100,116,139,0.08)] overflow-hidden">
+        
+        {/* Pass userRole to PatientTabs so Invoices tab is hidden for DOCTOR */}
+        <PatientTabs userRole={userRole}>
+          <div className="space-y-8 md:space-y-12 mt-2">
+            
+            {/* Overview Section */}
+            <div id="overview">
+              <h2 className="text-lg sm:text-xl font-semibold text-foreground mb-4 sm:mb-6">Patient Overview</h2>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div className="p-4 sm:p-6 rounded-[16px] sm:rounded-[20px] bg-white dark:bg-[#223247] border shadow-sm space-y-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Personal Information</h3>
+                  <dl className="space-y-3 text-sm">
+                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2 text-muted-foreground"><Activity className="h-4 w-4 text-[#5BC0BE]" /> Full Name</dt><dd className="font-medium text-foreground truncate ml-2">{patient.fullName}</dd></div>
+                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2 text-muted-foreground"><Phone className="h-4 w-4 text-[#6B9CFF]" /> Phone</dt><dd className="font-medium text-foreground">{patient.phone || "—"}</dd></div>
+                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2 text-muted-foreground"><Mail className="h-4 w-4 text-[#89D6D2]" /> Email</dt><dd className="font-medium text-foreground truncate ml-2">{patient.email || "—"}</dd></div>
+                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2 text-muted-foreground"><CalendarDays className="h-4 w-4 text-[#F4B860]" /> DOB</dt><dd className="font-medium text-foreground">{formatDate(patient.dateOfBirth)}</dd></div>
+                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2 text-muted-foreground"><Activity className="h-4 w-4 text-[#5BC0BE]" /> Gender</dt><dd className="font-medium text-foreground">{genderLabel(patient.gender)}</dd></div>
+                  </dl>
+                </div>
+                <div className="p-4 sm:p-6 rounded-[16px] sm:rounded-[20px] bg-white dark:bg-[#223247] border shadow-sm space-y-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Additional Information</h3>
+                  <dl className="space-y-3 text-sm">
+                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2 text-muted-foreground"><MapPin className="h-4 w-4 text-[#EF6B6B]" /> Address</dt><dd className="text-right max-w-[60%] font-medium text-foreground truncate ml-2">{patient.address || "—"}</dd></div>
+                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2 text-muted-foreground"><Clock className="h-4 w-4 text-[#6B9CFF]" /> Registered</dt><dd className="font-medium text-foreground">{formatDate(patient.createdAt)}</dd></div>
+                    <div className="flex items-center justify-between"><dt className="flex items-center gap-2 text-muted-foreground"><History className="h-4 w-4 text-[#89D6D2]" /> Updated</dt><dd className="font-medium text-foreground">{formatDate(patient.updatedAt)}</dd></div>
+                  </dl>
+                </div>
+              </div>
+              <PatientHistorySection patientId={patient.id} allergies={patient.allergies} medicalHistory={patient.medicalHistory} surgicalHistory={patient.surgicalHistory} />
+            </div>
+
+            {/* Visits Section */}
+            <div id="visits">
+              <div className="flex items-center justify-between mb-4 sm:mb-6">
+                <h2 className="text-lg sm:text-xl font-semibold text-foreground">Recent Visits</h2>
+                <div className="flex items-center gap-3">
+                  {canAddVisit && <Link href={`/patients/${patient.id}/visits/new`} className="text-sm font-semibold text-[#5BC0BE]">+ New</Link>}
+                  <Link href={`/patients/${patient.id}/visits`} className="text-sm font-semibold text-[#6B9CFF]">View all →</Link>
+                </div>
+              </div>
+              {patient.visits.length === 0 ? <EmptyState icon={Stethoscope} title="No visits yet" description="No medical visits recorded." /> : (
+                <div className="space-y-2 sm:space-y-3">
+                  {patient.visits.map((visit: any) => (
+                    <Link key={visit.id} href={`/patients/${patient.id}/visits/${visit.id}`} className="group flex items-center justify-between p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#223247] border hover:shadow-md transition-all cursor-pointer">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-xl bg-[#5BC0BE]/10 shrink-0"><Stethoscope className="h-5 w-5 text-[#5BC0BE]" /></div>
+                        <div className="min-w-0"><p className="text-sm font-semibold text-foreground truncate">Dr. {visit.doctor.name}</p><p className="text-xs text-muted-foreground mt-0.5">{formatDateTime(visit.visitDate)}</p></div>
+                      </div>
+                      <span className="inline-flex items-center rounded-full bg-[#5BC0BE]/10 px-2 sm:px-3 py-1 text-xs font-semibold text-[#5BC0BE] shrink-0 ml-2">{`${visit._count.complaints} Complaint${visit._count.complaints !== 1 ? "s" : ""}`}</span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Prescriptions Section — DOCTOR and ADMIN only */}
+            {canViewMedical && (
+              <div id="prescriptions">
+                <div className="flex items-center justify-between mb-4 sm:mb-6">
+                  <h2 className="text-lg sm:text-xl font-semibold text-foreground">Prescriptions</h2>
+                  <div className="flex items-center gap-3">
+                    {canEditMedical && <Link href={`/patients/${patient.id}/prescriptions/new`} className="text-sm font-semibold text-[#6B9CFF]">+ New Rx</Link>}
+                    <Link href={`/patients/${patient.id}/prescriptions`} className="text-sm font-semibold text-[#6B9CFF]">View all →</Link>
+                  </div>
+                </div>
+                {(patient.prescriptions?.length ?? 0) === 0 ? <EmptyState icon={Pill} title="No prescriptions" description="No prescriptions recorded." /> : (
+                  <div className="space-y-2 sm:space-y-3">
+                    {patient.prescriptions?.map((rx: any) => (
+                      <Link key={rx.id} href={`/patients/${patient.id}/prescriptions/${rx.id}`} className="group flex items-center justify-between p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#223247] border hover:shadow-md transition-all cursor-pointer">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-xl bg-[#6B9CFF]/10 shrink-0"><Pill className="h-5 w-5 text-[#6B9CFF]" /></div>
+                          <div className="min-w-0"><p className="text-sm font-semibold text-foreground truncate">Dr. {rx.doctor.name}</p><p className="text-xs text-muted-foreground mt-0.5">{formatDate(rx.createdAt)}</p></div>
+                        </div>
+                        <span className="inline-flex items-center rounded-full bg-[#6B9CFF]/10 px-2 sm:px-3 py-1 text-xs font-semibold text-[#6B9CFF] shrink-0 ml-2">{`${rx._count.items} Med${rx._count.items !== 1 ? "s" : ""}`}</span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Laboratory History Section */}
+            <div id="laboratory">
+              <div className="flex items-center justify-between mb-4 sm:mb-6">
+                <h2 className="text-lg sm:text-xl font-semibold text-foreground flex items-center gap-2">
+                  <FlaskConical className="h-5 w-5 text-[#6B9CFF]" />
+                  Laboratory History
+                </h2>
+              </div>
+              <PatientLabHistory patientId={patient.id} />
+            </div>
+
+            {/* Invoices Section — ADMIN and RECEPTIONIST only (DOCTOR excluded) */}
+            {isBilling && (
+              <div id="invoices">
+                <div className="flex items-center justify-between mb-4 sm:mb-6">
+                  <h2 className="text-lg sm:text-xl font-semibold text-foreground flex items-center gap-2">
+                    <Receipt className="h-5 w-5 text-[#5BC0BE]" /> Invoices
+                  </h2>
+                  <Link href={`/invoices?patientId=${patient.id}`} className="text-sm font-semibold text-[#6B9CFF]">View all →</Link>
+                </div>
+                <EmptyState icon={Receipt} title="Invoice Management" description="Invoices for this patient are managed in the billing section." />
+              </div>
+            )}
+
+            {/* Attachments & Gallery Section */}
+            <div id="attachments">
+              <div className="flex items-center justify-between mb-4 sm:mb-6">
+                <h2 className="text-lg sm:text-xl font-semibold text-foreground">Medical Files & Gallery</h2>
+                <div className="flex items-center gap-3">
+                  {canUpload && <Link href={`/patients/${patient.id}/attachments`} className="text-sm font-semibold text-[#5BC0BE]">Upload →</Link>}
+                  <Link href={`/patients/${patient.id}/attachments`} className="text-sm font-semibold text-[#6B9CFF]">View all →</Link>
+                </div>
+              </div>
+              {patient.attachments.length === 0 ? <EmptyState icon={FileText} title="No files" description="No medical files uploaded." /> : (
+                <div className="grid gap-2 sm:gap-4 grid-cols-1 sm:grid-cols-2 mb-8">
+                  {patient.attachments.map((att: any) => (
+                    <a key={att.id} href={att.fileUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#223247] border hover:shadow-md transition-all">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#89D6D2]/10"><FileText className="h-5 w-5 text-[#89D6D2]" /></div>
+                      <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-foreground truncate">{att.fileName}</p><p className="text-xs text-muted-foreground mt-0.5 truncate">{formatDate(att.createdAt)} • {att.uploadedBy.name}</p></div>
+                    </a>
+                  ))}
+                </div>
+              )}
+              <div className="mt-6">
+                <PatientGallery 
+                  patientId={patient.id} 
+                  initialItems={(galleryData as any)?.data || []} 
+                  hasGalleryAccess={galleryAccess} 
+                />
+              </div>
+            </div>
+
+            {/* Activity Timeline Section — ADMIN only (Audit Logs is an admin feature) */}
+            <div id="timeline">
+              <div className="flex items-center justify-between mb-4 sm:mb-6">
+                <h2 className="text-lg sm:text-xl font-semibold text-foreground">Activity Timeline</h2>
+                {isAdmin && (
+                  <Link href={`/admin/audit-logs?entityType=PATIENT&search=${patient.id}`} className="text-sm font-semibold text-[#6B9CFF]">View Full Log →</Link>
+                )}
+              </div>
+              <div className="p-4 sm:p-6 rounded-2xl bg-white dark:bg-[#223247] border shadow-sm">
+                <ActivityTimeline logs={timeline as any} />
+              </div>
+            </div>
+
+          </div>
+        </PatientTabs>
+      </div>
+    </div>
+  )
+}
+
+
+
+FILE: src/lib/actions/booking.ts
+"use server"
+
+import { prisma } from "@/lib/db"
+import { revalidatePath } from "next/cache"
+import { bookingFormSchema } from "@/lib/validations/booking"
+import { notifyAppointmentCreated, notifyAppointmentCancelled } from "@/lib/notifications/events"
+import { AppointmentStatus, Gender } from "@prisma/client"
+import { requireFeature } from "@/lib/services/feature-gate"
+import { requireRole } from "@/lib/permissions"
+import { requireUserPermission, hasUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
+import { auth } from "@/lib/auth" // ← TASK 3
+import type { ActionResult } from "@/types"
+// ═══════════════════════════════════════════════════════
+// 🔒 EGYPT TIMEZONE ENGINE (Handles UTC+2 / UTC+3 DST)
+// ═══════════════════════════════════════════════════════
+function getEgyptOffset(date: Date = new Date()): number {
+  const utcHour = date.getUTCHours()
+  const cairoHourStr = date.toLocaleString('en-US', { timeZone: 'Africa/Cairo', hour: 'numeric', hour12: false })
+  const cairoHour = parseInt(cairoHourStr)
+  
+  let offset = cairoHour - utcHour
+  if (offset > 12) offset -= 24
+  if (offset < -12) offset += 24
+  return offset
+}
+
+function createDateAsCairoLocal(dateStr: string, timeStr: string): Date {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const [h, min] = timeStr.split(':').map(Number)
+  
+  // Create a dummy date at noon UTC to safely check the offset for that specific day
+  const dummyDate = new Date(Date.UTC(y, m - 1, d, 12, 0, 0))
+  const offset = getEgyptOffset(dummyDate)
+  
+  // Subtract the offset from the local time to get the correct UTC time
+  return new Date(Date.UTC(y, m - 1, d, h - offset, min, 0))
+}
+
+function getCairoTimeParts(utcDate: Date): { hours: number; minutes: number } {
+  const timeStr = utcDate.toLocaleString('en-US', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false })
+  const [h, m] = timeStr.split(':').map(Number)
+  return { hours: h === 24 ? 0 : h, minutes: m }
+}
+
+function getCairoDayOfWeek(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  // Use noon UTC to avoid DST edge cases flipping the day
+  const utcDate = new Date(Date.UTC(y, m - 1, d, 12, 0, 0))
+  const dayStr = utcDate.toLocaleDateString('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' })
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  return days.indexOf(dayStr)
+}
+
+
+// ── Get Public Clinic Info ───────────────────────────
+// ═══════════════════════════════════════════════════════
+// ✅ FIX #1: استخدم id بدلاً من slug في الـ query
+// ═══════════════════════════════════════════════════════
+export async function getPublicClinicInfo(clinicId: string) {
+  const [clinic, settings] = await Promise.all([
+    prisma.clinic.findUnique({
+      where: { id: clinicId },  // ✅ FIX: استخدام id بدلاً من slug
+      select: { id: true, name: true, address: true, phone: true },
+    }),
+    prisma.clinicSettings.findUnique({
+      where: { clinicId },
+      select: { logoUrl: true, clinicName: true, address: true, phone: true, email: true, defaultAppointmentDuration: true },
+    }),
+  ])
+
+  // ✅ FIX: أعد null إذا لم يتم العثور على العيادة
+  if (!clinic) return null
+
+  return {
+    id: clinic.id,
+    name: settings?.clinicName || clinic.name || "Clinic",
+    logoUrl: settings?.logoUrl || null,
+    address: settings?.address || clinic.address || null,
+    phone: settings?.phone || clinic.phone || null,
+    email: settings?.email || null,
+    duration: settings?.defaultAppointmentDuration || 30,
+  }
+}
+
+// ── Get Available Doctors for Booking ────────────────
+export async function getAvailableDoctors(clinicId: string) {
+  const doctors = await prisma.user.findMany({
+    where: {
+      clinicId,
+      role: "DOCTOR",
+    },
+    select: {
+      id: true,
+      name: true,
+      image: true,
+      specialty: true,
+      degree: true,
+      schedules: {
+        where: { isAvailable: true },
+        orderBy: { dayOfWeek: "asc" },
+      },
+    },
+    orderBy: { name: "asc" },
+  })
+
+  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
+  return doctors.map((doc) => ({
+    ...doc,
+    workingDays: doc.schedules.map((s) => dayNames[s.dayOfWeek]),
+  }))
+}
+
+// ── Get Available Time Slots ─────────────────────────
+export async function getAvailableTimeSlots(
+  doctorId: string,
+  clinicId: string,
+  dateStr: string,
+  branchId?: string | null
+) {
+  // ✅ FIX: Use Cairo Day of Week instead of Server Day
+  const dayOfWeek = getCairoDayOfWeek(dateStr)
+
+  const settings = await prisma.clinicSettings.findUnique({ where: { clinicId } })
+  const duration = settings?.defaultAppointmentDuration || 30
+
+  // ✅ FIX #1 & #2: ابحث عن schedule الفرع المحدد أولاً، ثم fallback لـ null
+  let doctorSchedule = null
+
+  if (branchId) {
+    doctorSchedule = await prisma.doctorSchedule.findFirst({
+      where: { doctorId, branchId, dayOfWeek },
+    })
+  }
+
+  // Fallback: ابحث عن schedule عام (بدون فرع)
+  if (!doctorSchedule) {
+    doctorSchedule = await prisma.doctorSchedule.findFirst({
+      where: { doctorId, branchId: null, dayOfWeek },
+    })
+  }
+
+  // Fallback أخير: أي schedule للدكتور في اليوم ده
+  if (!doctorSchedule) {
+    doctorSchedule = await prisma.doctorSchedule.findFirst({
+      where: { doctorId, dayOfWeek },
+    })
+  }
+
+  if (!doctorSchedule || !doctorSchedule.isAvailable) return []
+
+  // ✅ FIX #3: لو مفيش clinic working hours، استخدم مواعيد الدكتور مباشرة
+  const clinicHours = await prisma.clinicWorkingHours.findFirst({
+    where: { clinicId, dayOfWeek },
+  })
+
+  let effectiveStart: string
+  let effectiveEnd: string
+
+  if (clinicHours && !clinicHours.isClosed) {
+    effectiveStart = doctorSchedule.startTime > clinicHours.startTime
+      ? doctorSchedule.startTime
+      : clinicHours.startTime
+
+    effectiveEnd = doctorSchedule.endTime < clinicHours.endTime
+      ? doctorSchedule.endTime
+      : clinicHours.endTime
+  } else if (clinicHours?.isClosed) {
+    return []
+  } else {
+    effectiveStart = doctorSchedule.startTime
+    effectiveEnd = doctorSchedule.endTime
+  }
+
+  if (effectiveStart >= effectiveEnd) return []
+
+  const slots: string[] = []
+  const [startH, startM] = effectiveStart.split(":").map(Number)
+  const [endH, endM] = effectiveEnd.split(":").map(Number)
+
+  const startMinutes = startH * 60 + startM
+  const endMinutes = endH * 60 + endM
+
+  for (let mins = startMinutes; mins + duration <= endMinutes; mins += duration) {
+    const h = Math.floor(mins / 60).toString().padStart(2, "0")
+    const m = (mins % 60).toString().padStart(2, "0")
+    slots.push(`${h}:${m}`)
+  }
+
+  // ✅ FIX: Calculate next day in Cairo Time, not UTC
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const startOfDayUTC = new Date(Date.UTC(y, m - 1, d, 0, 0, 0))
+  const offset = getEgyptOffset(startOfDayUTC)
+  const startCairo = new Date(startOfDayUTC.getTime() + (offset * 60 * 60 * 1000))
+  const endCairo = new Date(startCairo.getTime() + (24 * 60 * 60 * 1000))
+
+  const existingAppointments = await prisma.appointment.findMany({
+    where: {
+      doctorId,
+      dateTime: {
+        gte: startCairo,
+        lt: endCairo,
+      },
+      status: { notIn: [AppointmentStatus.CANCELLED] },
+    },
+    select: { dateTime: true },
+  })
+
+  // ✅ FIX: Extract time using Cairo Timezone
+  const bookedSlots = new Set(
+    existingAppointments.map((apt) => {
+      const { hours, minutes } = getCairoTimeParts(new Date(apt.dateTime))
+      return `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}`
+    })
+  )
+
+  // ✅ FIX: Check "isToday" based on Cairo Time
+  const nowCairo = new Date()
+  const todayStr = `${nowCairo.getFullYear()}-${String(nowCairo.getMonth() + 1).padStart(2, "0")}-${String(nowCairo.getDate()).padStart(2, "0")}`
+  const isToday = dateStr === todayStr
+  const currentCairoTime = getCairoTimeParts(nowCairo)
+  const currentTotalMinutes = currentCairoTime.hours * 60 + currentCairoTime.minutes
+
+  return slots.filter((slot) => {
+    if (bookedSlots.has(slot)) return false
+    if (isToday) {
+      const [h, m] = slot.split(":").map(Number)
+      if ((h * 60 + m) <= currentTotalMinutes) return false
+    }
+    return true
+  })
+}
+
+// ── Create Booking ───────────────────────────────────
+// ═══════════════════════════════════════════════════════
+// ✅ FIX: إضافة حماية من التكرار (Idempotency)
+// ═══════════════════════════════════════════════════════
+export async function createBooking(clinicId: string, rawData: unknown) {
+  console.log("=== [BOOKING] createBooking called ===")
+  console.log("[BOOKING] clinicId:", clinicId)
+  console.log("[BOOKING] rawData:", JSON.stringify(rawData, null, 2))
+  
+  try {
+    // ═══════════════════════════════════════════════════════
+    // ✅ Validation أولاً قبل أي عملية
+    // ═══════════════════════════════════════════════════════
+    let validated: any
+    try {
+      validated = bookingFormSchema.parse(rawData)
+      console.log("[BOOKING] Validation passed")
+    } catch (zodError: any) {
+      console.error("[BOOKING] Validation failed:", zodError.errors)
+      const fieldErrors = zodError.flatten?.()?.fieldErrors
+      const errorMsg = fieldErrors 
+        ? Object.values(fieldErrors).flat().join(", ")
+        : "Please fill in all required fields correctly."
+      return { success: false, error: errorMsg, fieldErrors }
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ تحقق من وجود العيادة
+    // ═══════════════════════════════════════════════════════
+    const clinicExists = await prisma.clinic.findUnique({
+      where: { id: clinicId },
+      select: { id: true, name: true },
+    })
+    
+    if (!clinicExists) {
+      console.error("[BOOKING] Clinic not found:", clinicId)
+      return { success: false, error: "Clinic not found." }
+    }
+    
+    console.log("[BOOKING] Clinic found:", clinicExists.name)
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ تحقق من الـ feature
+    // ═══════════════════════════════════════════════════════
+    try {
+      await requireFeature(clinicId, "ONLINE_BOOKING")
+      console.log("[BOOKING] Feature check passed")
+    } catch (featureError: any) {
+      console.error("[BOOKING] Feature check failed:", featureError.message)
+      return { 
+        success: false, 
+        error: "Online booking is not available for this clinic." 
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ تحقق من الـ usage limit
+    // ═══════════════════════════════════════════════════════
+    try {
+      const { enforceUsageLimit } = await import("@/lib/services/usage-limits")
+      await enforceUsageLimit(clinicId, "MONTHLY_VISITS")
+      console.log("[BOOKING] Usage limit check passed")
+    } catch (usageError: any) {
+      console.error("[BOOKING] Usage limit error:", usageError.message)
+      return { 
+        success: false, 
+        error: "Monthly visit limit reached." 
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ تحقق من الطبيب
+    // ═══════════════════════════════════════════════════════
+    const doctor = await prisma.user.findFirst({
+      where: { id: validated.doctorId, clinicId, role: "DOCTOR" }
+    })
+    if (!doctor) {
+      console.error("[BOOKING] Doctor not found:", validated.doctorId)
+      return { success: false, error: "Selected doctor is not available." }
+    }
+    console.log("[BOOKING] Doctor found:", doctor.name)
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ تحقق من الفرع
+    // ═══════════════════════════════════════════════════════
+    if (validated.branchId) {
+      const branch = await prisma.branch.findFirst({
+        where: { id: validated.branchId, clinicId }
+      })
+      if (!branch) {
+        console.error("[BOOKING] Branch not found:", validated.branchId)
+        return { success: false, error: "Selected branch is not available." }
+      }
+      console.log("[BOOKING] Branch found:", branch.name)
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ إنشاء أو إيجاد المريض
+    // ═══════════════════════════════════════════════════════
+    let patient = await prisma.patient.findFirst({
+      where: { 
+        phone: validated.phone, 
+        clinicId,
+        fullName: validated.fullName 
+      },
+    })
+
+    if (!patient) {
+      patient = await prisma.patient.findFirst({
+        where: { 
+          phone: validated.phone, 
+          clinicId,
+        },
+      })
+      
+      if (patient) {
+        console.log("[BOOKING] Existing patient found by phone, updating name")
+        patient = await prisma.patient.update({
+          where: { id: patient.id },
+          data: { 
+            fullName: validated.fullName,
+            email: validated.email || patient.email || null,
+            gender: validated.gender as Gender,
+          },
+        })
+      } else {
+        console.log("[BOOKING] Creating new patient:", validated.fullName)
+        patient = await prisma.patient.create({
+          data: {
+            fullName: validated.fullName,
+            phone: validated.phone,
+            email: validated.email || null,
+            gender: validated.gender as Gender,
+            // ✨ TASK 4 (§5): FIX — مفيش تاريخ ميلاد مصطنع في الحجز الإلكتروني
+            dateOfBirth: validated.dateOfBirth ? new Date(validated.dateOfBirth) : null,
+            ageSource: validated.dateOfBirth ? "EXACT_DOB" : null,
+            clinicId,
+            branchId: validated.branchId || null,
+          },
+        })
+      }
+    }
+    console.log("[BOOKING] Patient:", patient.id, patient.fullName)
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ إنشاء الـ DateTime
+    // ═══════════════════════════════════════════════════════
+    const dateTime = createDateAsCairoLocal(validated.date, validated.time)
+    const settings = await prisma.clinicSettings.findUnique({ where: { clinicId } })
+    const duration = settings?.defaultAppointmentDuration || 30
+
+    console.log("[BOOKING] DateTime (UTC):", dateTime.toISOString())
+    console.log("[BOOKING] DateTime (Cairo):", getCairoTimeParts(dateTime))
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ CRITICAL: فحص التكرار (IDEMPOTENCY CHECK)
+    // ═══════════════════════════════════════════════════════
+    // نبحث عن حجز موجود لنفس المريض ونفس الطبيب ونفس الوقت
+    // في آخر 5 دقائق لمنع التكرار بسبب الضغط المزدوج أو إعادة المحاولة
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000)
+    
+    const existingBooking = await prisma.booking.findFirst({
+      where: {
+        clinicId,
+        doctorId: validated.doctorId,
+        source: "WEBSITE",
+        patientId: patient.id,
+        createdAt: { gte: fiveMinutesAgo },
+      },
+      include: {
+        appointment: {
+          select: { 
+            id: true,
+            dateTime: true,
+            status: true,
+          },
+        },
+      },
+    })
+
+    // نتحقق إذا كان الموعد موجود بالفعل (نفس اليوم ونفس الوقت تقريباً)
+    if (existingBooking && existingBooking.appointment) {
+      const existingCairoTime = getCairoTimeParts(new Date(existingBooking.appointment.dateTime))
+      const newCairoTime = getCairoTimeParts(dateTime)
+      const existingDate = new Date(existingBooking.appointment.dateTime).toLocaleDateString('en-CA')
+      const newDate = validated.date
+      
+      // إذا كان نفس التاريخ ونفس الوقت (مع tolerate ±5 دقائق)
+      if (existingDate === newDate && Math.abs(existingCairoTime.hours * 60 + existingCairoTime.minutes - newCairoTime.hours * 60 - newCairoTime.minutes) < 5) {
+        console.log("[BOOKING] ⚠️ DUPLICATE DETECTED! Returning existing booking")
+        console.log("[BOOKING] Existing appointment ID:", existingBooking.appointment.id)
+        console.log("[BOOKING] Existing booking ID:", existingBooking.id)
+        
+        // نعيد الـ ID الموجود بدلاً من إنشاء جديد
+        return { 
+          success: true, 
+          appointmentId: existingBooking.appointment.id,
+          isDuplicate: true 
+        }
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ فحص تعارض المواعيد
+    // ═══════════════════════════════════════════════════════
+    const [y, m, d] = validated.date.split('-').map(Number)
+    const startOfDayUTC = new Date(Date.UTC(y, m - 1, d, 0, 0, 0))
+    const offset = getEgyptOffset(startOfDayUTC)
+    const startCairo = new Date(startOfDayUTC.getTime() + (offset * 60 * 60 * 1000))
+    const endCairo = new Date(startCairo.getTime() + (24 * 60 * 60 * 1000))
+
+    const existingAppointments = await prisma.appointment.findMany({
+      where: {
+        doctorId: validated.doctorId,
+        clinicId,
+        status: { notIn: [AppointmentStatus.CANCELLED] },
+        dateTime: {
+          gte: startCairo,
+          lt: endCairo,
+        },
+      },
+      select: { dateTime: true },
+    })
+
+    const cairoTime = getCairoTimeParts(dateTime)
+    const slotStartMinutes = cairoTime.hours * 60 + cairoTime.minutes
+    const slotEndMinutes = slotStartMinutes + duration
+
+    console.log("[BOOKING] Slot Cairo time:", cairoTime, `minutes: ${slotStartMinutes}-${slotEndMinutes}`)
+
+    for (const apt of existingAppointments) {
+      const aptTime = getCairoTimeParts(new Date(apt.dateTime))
+      const aptStart = aptTime.hours * 60 + aptTime.minutes
+      const aptEnd = aptStart + duration
+      
+      if (slotStartMinutes < aptEnd && slotEndMinutes > aptStart) {
+        console.error("[BOOKING] Slot conflict detected!")
+        return { success: false, error: "This time slot is no longer available." }
+      }
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ إنشاء الموعد والـ Booking في transaction
+    // ═══════════════════════════════════════════════════════
+    console.log("[BOOKING] Creating appointment and booking...")
+    
+    const result = await prisma.$transaction(async (tx) => {
+      // إنشاء الموعد أولاً
+      const appointment = await tx.appointment.create({
+        data: {
+          patientId: patient.id,
+          doctorId: validated.doctorId,
+          clinicId,
+          branchId: validated.branchId || null,
+          dateTime,
+          notes: validated.notes || "Online Booking",
+          status: AppointmentStatus.SCHEDULED,
+        },
+      })
+      
+      console.log("[BOOKING] Appointment created:", appointment.id)
+
+      // إنشاء الـ Booking مرتبط بالموعد
+      const booking = await tx.booking.create({
+        data: {
+          appointmentId: appointment.id,
+          patientId: patient.id,
+          doctorId: validated.doctorId,
+          clinicId,
+          branchId: validated.branchId || null,
+          status: "PENDING",
+          source: "WEBSITE",
+        },
+      })
+      
+      console.log("[BOOKING] Booking created:", booking.id)
+
+      return { appointment, booking }
+    })
+
+    // ═══════════════════════════════════════════════════════
+    // ✅ إرسال الإشعار (non-blocking)
+    // ═══════════════════════════════════════════════════════
+    try {
+      const bookingClinic = await prisma.clinic.findUnique({ 
+        where: { id: clinicId }, 
+        select: { name: true } 
+      })
+      
+      await notifyAppointmentCreated(
+        result.appointment.id,
+        patient.fullName,
+        patient.phone,
+        `Dr. ${doctor.name}`,
+        dateTime.toISOString(),
+        bookingClinic?.name || "The Clinic",
+        clinicId,
+        doctor.id
+      )
+      console.log("[BOOKING] Notification sent")
+    } catch (notifError) {
+      console.error("[BOOKING] Failed to send notification (non-blocking):", notifError)
+    }
+
+    console.log("[BOOKING] ✅ SUCCESS! Appointment ID:", result.appointment.id)
+    console.log("[BOOKING] ✅ SUCCESS! Booking ID:", result.booking.id)
+    return { 
+      success: true, 
+      appointmentId: result.appointment.id,
+      bookingId: result.booking.id 
+    }
+    
+  } catch (error: any) {
+    console.error("=== [BOOKING] UNEXPECTED ERROR ===")
+    console.error("[BOOKING] Error name:", error?.name)
+    console.error("[BOOKING] Error message:", error?.message)
+    
+    if (error?.name === "PrismaClientKnownRequestError") {
+      if (error.code === "P2002") {
+        return { 
+          success: false, 
+          error: "Duplicate record detected." 
+        }
+      }
+    }
+    
+    return { 
+      success: false, 
+      error: "An unexpected error occurred. Please try again." 
+    }
+  }
+}
+
+// ── Get Booking Confirmation ─────────────────────────
+export async function getBookingConfirmation(appointmentId: string) {
+  const appointment = await prisma.appointment.findUnique({
+    where: { id: appointmentId },
+    include: {
+      patient: { select: { fullName: true, phone: true } },
+      doctor: { select: { id: true, name: true, image: true, specialty: true, degree: true } },
+      clinic: { select: { name: true, address: true, phone: true } },
+    },
+  })
+
+  if (!appointment) return null
+
+  const settings = await prisma.clinicSettings.findUnique({
+    where: { clinicId: appointment.clinicId },
+    select: { logoUrl: true, clinicName: true },
+  })
+
+  return {
+    ...appointment,
+    clinicName: settings?.clinicName || appointment.clinic.name,
+    logoUrl: settings?.logoUrl,
+  }
+}
+
+// ── Admin: Get Online Bookings ───────────────────────
+export async function getOnlineBookings(clinicId: string) {
+  return prisma.booking.findMany({
+    where: { clinicId, source: "WEBSITE" },
+    include: {
+      patient: { select: { fullName: true, phone: true } },
+      doctor: { select: { name: true, specialty: true } },
+      appointment: { select: { dateTime: true, status: true, notes: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  })
+}
+
+// ── Admin: Confirm Booking ───────────────────────────
+export async function confirmBooking(bookingId: string) {
+  // ── TASK 3 (spec §19/§21): these booking-management mutations previously had
+  // NO session check at all — unauthenticated calls are now rejected. Previously
+  // reachable roles (SUPER_ADMIN/ADMIN/DOCTOR) keep exactly the same experience;
+  // RECEPTIONIST is governed by the granular online_booking.manage permission.
+  const __session = await auth()
+  if (!__session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR"].includes(__session.user.role)) {
+    if (
+      __session.user.role !== "RECEPTIONIST" ||
+      !(await hasUserPermission(__session.user.id, "online_booking.manage"))
+    ) {
+      return { success: false, error: "You do not have permission to manage online bookings." }
+    }
+  }
+  const booking = await prisma.booking.update({
+    where: { id: bookingId },
+    data: { status: "CONFIRMED" },
+  })
+
+  await prisma.appointment.update({
+    where: { id: booking.appointmentId },
+    data: { status: AppointmentStatus.SCHEDULED },
+  })
+
+  revalidatePath("/appointments/online")
+  return { success: true }
+}
+
+// ── Admin: Cancel Booking ───────────────────────────
+export async function cancelBooking(bookingId: string) {
+  // ── TASK 3 (spec §19/§21): these booking-management mutations previously had
+  // NO session check at all — unauthenticated calls are now rejected. Previously
+  // reachable roles (SUPER_ADMIN/ADMIN/DOCTOR) keep exactly the same experience;
+  // RECEPTIONIST is governed by the granular online_booking.manage permission.
+  const __session = await auth()
+  if (!__session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR"].includes(__session.user.role)) {
+    if (
+      __session.user.role !== "RECEPTIONIST" ||
+      !(await hasUserPermission(__session.user.id, "online_booking.manage"))
+    ) {
+      return { success: false, error: "You do not have permission to manage online bookings." }
+    }
+  }
+  // First get booking details before cancelling
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: {
+      patient: { select: { fullName: true, phone: true } },
+      doctor: { select: { name: true, id: true } },
+      appointment: { select: { id: true, dateTime: true } },
+      clinic: { select: { id: true, name: true } },
+    },
+  })
+
+  if (!booking) return { success: false, error: "Booking not found" }
+
+  await prisma.booking.update({
+    where: { id: bookingId },
+    data: { status: "CANCELLED" },
+  })
+
+  await prisma.appointment.update({
+    where: { id: booking.appointmentId },
+    data: { status: AppointmentStatus.CANCELLED },
+  })
+
+  // Send cancellation notification
+  try {
+    if (booking.appointment && booking.doctor && booking.clinic) {
+      await notifyAppointmentCancelled(
+        booking.appointment.id,
+        booking.patient.fullName,
+        booking.patient.phone,
+        booking.appointment.dateTime.toISOString(),
+        booking.clinic.name,
+        booking.clinic.id,
+        booking.doctor.id
+      )
+    }
+  } catch (notifError) {
+    console.error("Failed to send cancellation notification:", notifError)
+  }
+
+  revalidatePath("/appointments/online")
+  return { success: true }
+}
+
+// ── Multi-Branch Support Functions ───────────────────
+export async function getBranches(clinicId: string) {
+  return await prisma.branch.findMany({
+    where: { clinicId, isActive: true },
+    select: { id: true, name: true, nameAr: true, nameEn: true, code: true, city: true, address: true },
+    orderBy: { name: "asc" }
+  })
+}
+
+export async function getDoctorsByBranch(clinicId: string, branchId: string) {
+  const isFallbackBranch = branchId.startsWith("branch_for_");
+
+  const doctors = await prisma.user.findMany({
+    where: { 
+      clinicId, 
+      role: "DOCTOR",
+      ...(isFallbackBranch 
+        ? {} 
+        : {
+            OR: [
+              { allBranchAccess: true },
+              { doctorBranches: { some: { branchId: branchId } } }
+            ]
+          }
+      )
+    },
+    select: { 
+      id: true, 
+      name: true,
+      nameAr: true,
+      nameEn: true,
+      allBranchAccess: true,
+      image: true,
+      specialty: true,
+      degree: true,
+      schedules: {
+        where: { isAvailable: true },
+        orderBy: { dayOfWeek: "asc" },
+      },
+    },
+    orderBy: { name: "asc" }
+  })
+  
+  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  
+  return doctors.map(doc => ({
+    ...doc,
+    workingDays: doc.schedules.map(s => dayNames[s.dayOfWeek])
+  }))
+}
+
+// ── Check In Booking ─────────────────────────────────
+export async function checkInBooking(bookingId: string) {
+  // ── TASK 3 (spec §19/§21): these booking-management mutations previously had
+  // NO session check at all — unauthenticated calls are now rejected. Previously
+  // reachable roles (SUPER_ADMIN/ADMIN/DOCTOR) keep exactly the same experience;
+  // RECEPTIONIST is governed by the granular online_booking.manage permission.
+  const __session = await auth()
+  if (!__session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR"].includes(__session.user.role)) {
+    if (
+      __session.user.role !== "RECEPTIONIST" ||
+      !(await hasUserPermission(__session.user.id, "online_booking.manage"))
+    ) {
+      return { success: false, error: "You do not have permission to manage online bookings." }
+    }
+  }
+  try {
+    const booking = await prisma.booking.findUnique({
+      where: { id: bookingId },
+      include: {
+        patient: true,
+        doctor: true,
+        appointment: { include: { visit: { select: { id: true } } } },
+      },
+    })
+
+    if (!booking) return { success: false, error: "Booking not found" }
+    if (booking.status === "CANCELLED") return { success: false, error: "Cancelled booking cannot be checked in" }
+    if (booking.status === "COMPLETED") return { success: false, error: "Already checked in" }
+    if (booking.appointment?.visit) return { success: false, error: "Visit already exists" }
+
+    const now = new Date()
+
+    // Create visit
+    await prisma.visit.create({
+      data: {
+        clinicId: booking.clinicId,
+        branchId: booking.branchId,
+        patientId: booking.patientId,
+        doctorId: booking.doctorId,
+        visitDate: now,
+        appointmentId: booking.appointmentId,
+        status: "WAITING",
+        checkedInAt: now,
+        notes: "Checked in from Online Booking",
+      },
+    })
+
+    // Update booking
+    await prisma.booking.update({
+      where: { id: bookingId },
+      data: { status: "COMPLETED" },
+    })
+
+    // Update appointment
+    if (booking.appointmentId) {
+      await prisma.appointment.update({
+        where: { id: booking.appointmentId },
+        data: { status: AppointmentStatus.CONFIRMED, arrivedAt: now },
+      })
+    }
+
+    revalidatePath("/appointments/online")
+    revalidatePath("/waiting-room")
+
+    return { success: true }
+  } catch (error) {
+    console.error("Check-in error:", error)
+    return { success: false, error: "Failed to check in patient" }
+  }
+}
+
+// ── Update Booking Notes ─────────────────────────────
+export async function updateBookingNotes(appointmentId: string, notes: string) {
+  // ── TASK 3 (spec §19/§21): these booking-management mutations previously had
+  // NO session check at all — unauthenticated calls are now rejected. Previously
+  // reachable roles (SUPER_ADMIN/ADMIN/DOCTOR) keep exactly the same experience;
+  // RECEPTIONIST is governed by the granular online_booking.manage permission.
+  const __session = await auth()
+  if (!__session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR"].includes(__session.user.role)) {
+    if (
+      __session.user.role !== "RECEPTIONIST" ||
+      !(await hasUserPermission(__session.user.id, "online_booking.manage"))
+    ) {
+      return { success: false, error: "You do not have permission to manage online bookings." }
+    }
+  }
+  try {
+    await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { notes },
+    })
+    revalidatePath("/appointments/online")
+    return { success: true }
+  } catch (error) {
+    console.error(error)
+    return { success: false, error: "Failed to save notes" }
+  }
+}
+
+export async function getActiveOnlineBookings(): Promise<ActionResult<any[]>> {
+  try {
+    const { clinicId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+    await requireUserPermission("online_booking.view") // ── TASK 3 ──
+    
+    const bookings = await prisma.booking.findMany({
+      where: { 
+        clinicId,
+        source: "WEBSITE" 
+      },
+      include: {
+        patient: { select: { fullName: true, phone: true, gender: true, dateOfBirth: true, id: true } },
+        doctor: { select: { name: true, image: true, specialty: true } },
+        appointment: { 
+          select: { 
+            dateTime: true, 
+            status: true, 
+            id: true,
+            notes: true,
+            visit: { select: { id: true, status: true, checkedInAt: true } }
+          } 
+        },
+        branch: { select: { name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    })
+
+    return { success: true, data: bookings }
+  } catch (error: any) {
+    if (error.name === "AuthorizationError" || error.name === "AuthenticationError") return { success: false, error: error.message }
+    return { success: false, error: error.message || "Failed to fetch bookings." }
+  }
+}                    
+
+
+FILE: src/lib/actions/patients.ts
+"use server"
+
+// ── TASK 2 UPDATES (باقي الكود بتاع Task 1 زي ما هو بالظبط) ──
+//
+// 1) حارس الميزة (§20): كل أكشن بيتعدل على بيانات المرضى بيبدأ بـ
+//    requireRole(...) (الصلاحيات — نفس أدوار Task 1) وبعدها
+//    assertClinicFeature(clinicId, "PATIENTS") (الميزة — من محرك الاستحقاق).
+//    لو الميزة مطفية → FeatureDisabledError → رسالة واضحة للفرونت.
+//
+// 2) الطبيب المسؤول (§7/§8): createPatient/updatePatient بياخدوا
+//    primaryDoctorId من الفورم ويتم التحقق منهم سيرفر سايد عبر
+//    requireEligibleDoctor (طبيب عادي أو أدمن بقدرة طبيب، ACTIVE، ضمن نفس العيادة).
+//
+// 3) getEligibleDoctorsForClinic — قائمة الأطباء المؤهلين للـ dropdown.
+//
+// استثناء متعمد: searchPatients من غير حارس ميزة — لأنه بحث/اختيار
+// بتستخدمه تدفقات تانية شغالة (مواعيد/زيارات/حجز)، والوصول ليه لسه
+// محمي بالأدوار ونطاق العيادة. إدارة المرضى نفسها هي اللي متحوطة بالميزة.
+
+import { allergySchema, medicalHistorySchema, surgicalHistorySchema } from "@/lib/validations/patient"
+import { patientCreateSchema, patientUpdateSchema } from "@/lib/validations/patient"
+import { Gender } from "@prisma/client"
+import { prisma } from "@/lib/db"
+import { requireRole } from "@/lib/permissions"
+import { assertClinicFeature } from "@/lib/features/feature-check" // ← TASK 2 (hotfix: façade متوافقة مع كل إصدارات entitlements)
+import { requireUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
+import { resolveFlexibleAge } from "@/lib/patients/patient-age" // ✨ TASK 4 (العمر المرن)
+import { requireEligibleDoctor, getEligibleDoctors, type EligibleDoctor } from "@/lib/features/doctor-eligibility" // ← TASK 2
+import type { ActionResult } from "@/types"
+import { revalidatePath } from "next/cache"
+import { notifyPatientCreated } from "@/lib/notifications/events"
+import { enforceUsageLimit } from "@/lib/services/usage-limits"
+import { auditLog } from "@/lib/services/audit"
+
+// ─── Search Patient (For Reception) ───────────────────
+// FIX: Changed to use requireRole() to extract clinicId securely from session
+export async function searchPatients(query: string): Promise<ActionResult<{ id: string; phone: string; fullName: string; gender: string; dateOfBirth: Date | null }[]>> {
+  try {
+    const { clinicId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+    await requireUserPermission("patients.view")
+
+    if (!query || query.length < 2) return { success: true, data: [] }
+
+    const patients = await prisma.patient.findMany({
+      where: {
+        clinicId,
+        // 🔒 TASK 1 FIX: المرضى المؤرشفين مبيظهروش في البحث/الاختيار
+        // للحجز والزيارات الجديدة (تاريخهم القديم بيفضل متاح من غير تغيير)
+        archivedAt: null,
+        // ═══ صريح: لا نستبعد أي مريض ═══
+        // إذا كان هناك حقل status، نضمن إرجاع النشط فقط
+        // لكن لا نفلتر بناءً على الزيارات أو المواعيد
+        OR: [
+          { phone: { contains: query, mode: "insensitive" } },
+          { fullName: { contains: query, mode: "insensitive" } },
+        ],
+      },
+      select: {
+        id: true,
+        fullName: true,
+        phone: true,
+        gender: true,
+        dateOfBirth: true,
+        // ═══ أضف هذا مؤقتاً للتشخيص ═══
+        // إذا كان هناك حقل status أو isArchived، ستبين هنا
+        // status: true,
+        // isArchived: true,
+        // deletedAt: true,
+      },
+      orderBy: { fullName: "asc" },
+      take: 10, // زودناها من 5 لـ 10
+    })
+
+    console.log(`[searchPatients] query="${query}" found=${patients.length} clinicId=${clinicId}`)
+
+    return { success: true, data: patients }
+  } catch (error: any) {
+    console.error("[searchPatients] ERROR:", error)
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    return { success: false, error: "Failed to search patients." }
+  }
+}
+
+// ─── Get Eligible Doctors (للـ dropdown في فورم المريض — TASK 2) ────
+// طبيب عادي (DOCTOR) أو أدمن بقدرة طبيب (ADMIN + isDoctor) — كلهم ACTIVE
+// وضمن نفس العيادة. ADMIN بدون القدرة مش هيظهر أبدًا.
+export async function getEligibleDoctorsForClinic(): Promise<ActionResult<EligibleDoctor[]>> {
+  try {
+    const { clinicId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+    await assertClinicFeature(clinicId, "PATIENTS")
+    const doctors = await getEligibleDoctors(clinicId)
+    return { success: true, data: doctors }
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to load doctors." }
+  }
+}
+
+// ─── ✨ TASK 4 (§4/§5): قراءة العمر المرن من الفورم ────
+// الترتيب: قسم Age & Date of Birth الجديد (ageMode) أولًا؛ وللمكوّنات القديمة
+// اللي لسه بتبعت dateOfBirth كامل نستخدمه زي ما هو. في الحالتين: مفيش أي
+// تاريخ ميلاد مصطنع — العمر لوحده بيتخزن مع تاريخ تسجيله، والسنة لوحدها BIRTH_YEAR.
+function readFlexibleAgeFromForm(formData: FormData, now: Date = new Date()) {
+  const ageMode = ((formData.get("ageMode") as string) || "").trim()
+  if (ageMode) {
+    return resolveFlexibleAge({
+      mode: ageMode,
+      ageYears: (formData.get("ageYears") as string) || null,
+      birthYear: (formData.get("birthYear") as string) || null,
+      dobYear: (formData.get("dobYear") as string) || null,
+      dobMonth: (formData.get("dobMonth") as string) || null,
+      dobDay: (formData.get("dobDay") as string) || null,
+    }, now)
+  }
+  // Legacy path — فورم قديم بيبعت dateOfBirth كامل
+  const legacyDob = ((formData.get("dateOfBirth") as string) || "").trim()
+  if (legacyDob) {
+    const d = new Date(legacyDob)
+    if (!Number.isNaN(d.getTime()) && d.getFullYear() >= 1900 && d <= now) {
+      return {
+        dateOfBirth: d, birthYear: d.getFullYear(), ageAtRegistration: null,
+        ageRecordedAt: null, ageSource: "EXACT_DOB" as const, warnings: [], errors: [],
+      }
+    }
+  }
+  return null // مفيش أي معلومة عمر في الفورم
+}
+
+// ─── Create Patient ──────────────────────────────────
+export async function createPatient(formData: FormData): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ✅ TASK 2: حارس الميزة — الصلاحيات فوق، والميزة هنا (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    // ── TASK 3: individual receptionist permission (after the role + feature layers) ──
+    await requireUserPermission("patients.create")
+
+    const raw = {
+      fullName: formData.get("fullName") as string,
+      phone: (formData.get("phone") as string) || "",
+      email: (formData.get("email") as string) || "",
+      gender: (formData.get("gender") as string) || "",
+      dateOfBirth: (formData.get("dateOfBirth") as string) || "",
+      address: (formData.get("address") as string) || "",
+    }
+
+    const validated = patientCreateSchema.safeParse(raw)
+    if (!validated.success) {
+      return {
+        success: false,
+        error: "Validation failed",
+        fieldErrors: validated.error.flatten().fieldErrors as Record<string, string[]>,
+      }
+    }
+
+    // ✅ TASK 2 (§7/§8): الطبيب المسؤول إجباري عند الإنشاء + تحقق سيرفر سايد
+    // (موجود، ACTIVE، طبيب عادي أو أدمن بقدرة طبيب، وضمن نفس العيادة)
+    const primaryDoctorId = ((formData.get("primaryDoctorId") as string) || "").trim()
+    await requireEligibleDoctor(clinicId, primaryDoctorId)
+
+    await enforceUsageLimit(clinicId, "PATIENTS")
+
+    // ✨ TASK 4 (§4): أي مصدر عمر واحد كافي — وأي قيمة خارج النطاق تترفض هنا
+    const age = readFlexibleAgeFromForm(formData)
+    if (age && age.errors.length > 0) {
+      return { success: false, error: age.errors[0] }
+    }
+
+    const patient = await prisma.patient.create({
+      data: {
+        fullName: validated.data.fullName.trim(),
+        phone: validated.data.phone.trim(),
+        email: validated.data.email?.trim() || null,
+        gender: validated.data.gender as Gender,
+        // ✨ TASK 4: العمر المرن — التاريخ الكامل فقط لما اليوم والشهر والسنة متوفرين
+        dateOfBirth: age?.dateOfBirth ?? null,
+        birthYear: age?.birthYear ?? null,
+        ageAtRegistration: age?.ageAtRegistration ?? null,
+                ageRecordedAt: age?.ageRecordedAt ?? null,
+        ageSource: age?.ageSource ?? null,
+        address: validated.data.address?.trim() || null,
+        primaryDoctorId: primaryDoctorId, // ← TASK 2: الطبيب المسؤول
+        clinicId: clinicId,
+      },
+    })
+
+    if (patient) {
+      await notifyPatientCreated(patient.id, patient.fullName, clinicId, userId)
+      await auditLog({ clinicId, userId, action: "CREATE", entityType: "PATIENT", entityId: patient.id, newValues: patient })
+    }
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: error.message || "Failed to create patient." }
+  }
+
+  revalidatePath("/patients")
+  return { success: true }
+}
+
+// ─── Update Patient ──────────────────────────────────
+export async function updatePatient(patientId: string, formData: FormData): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    // ── TASK 3: RECEPTIONIST is now reachable so a Clinic ADMIN can grant it;
+    // legacy receptionists lack patients.edit and stay blocked (unchanged behavior).
+    await requireUserPermission("patients.edit")
+
+    const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId: clinicId } })
+    if (!existing) return { success: false, error: "Patient not found" }
+
+    const raw = {
+      fullName: formData.get("fullName") as string,
+      phone: (formData.get("phone") as string) || "",
+      email: (formData.get("email") as string) || "",
+      gender: (formData.get("gender") as string) || "",
+      dateOfBirth: (formData.get("dateOfBirth") as string) || "",
+      address: (formData.get("address") as string) || "",
+    }
+
+    const validated = patientUpdateSchema.safeParse(raw)
+    if (!validated.success) {
+      return { success: false, error: "Validation failed", fieldErrors: validated.error.flatten().fieldErrors as Record<string, string[]> }
+    }
+
+    // ✅ TASK 2 (§8): لو الفورم بعت طبيب مسؤول يتتحقق سيرفر سايد؛
+    // لو مبعتش (متصلين قديم) بيفضل القديم زي ما هو.
+    const primaryDoctorId = ((formData.get("primaryDoctorId") as string) || "").trim()
+    if (primaryDoctorId) {
+      await requireEligibleDoctor(clinicId, primaryDoctorId)
+    }
+
+    // ✨ TASK 4 (§7): تحديث العمر المرن — الفورم الجديد بيبعت ageMode دايمًا
+    // (فالترقية من سنة ميلاد لتاريخ كامل بتستبدل المصدر باتساق). لو العميل
+    // القديم مبعتش أي حقول عمر → المعلومات الحالية تفضل زي ما هي.
+    const age = readFlexibleAgeFromForm(formData)
+    if (age && age.errors.length > 0) {
+      return { success: false, error: age.errors[0] }
+    }
+
+    const updatedPatient = await prisma.patient.update({
+      where: { id: patientId },
+      data: {
+        fullName: validated.data.fullName.trim(),
+        phone: validated.data.phone.trim(),
+        email: validated.data.email?.trim() || null,
+        gender: validated.data.gender as Gender,
+        ...(age
+          ? {
+              dateOfBirth: age.dateOfBirth,
+              birthYear: age.birthYear,
+              ageAtRegistration: age.ageAtRegistration,
+              ageRecordedAt: age.ageRecordedAt,
+              ageSource: age.ageSource,
+            }
+          : {}),
+        address: validated.data.address?.trim() || null,
+        ...(primaryDoctorId ? { primaryDoctorId } : {}),
+      },
+    })
+
+    await auditLog({ clinicId, userId, action: "UPDATE", entityType: "PATIENT", entityId: patientId, oldValues: existing, newValues: updatedPatient })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to update patient." }
+  }
+
+  revalidatePath("/patients")
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ═══════════════════════════════════════════════════════
+// ✨ TASK 1: Patient Deletion Info + Safe Deletion + Archiving
+//
+// السبب الجذري لمشكلة "Can't delete patient":
+// deletePatient القديم كان بيعمل prisma.patient.delete مباشرة.
+// في السكيمة: Appointment و Invoice مربوطين بـ onDelete: Restrict —
+// فأي مريض ليه مواعيد أو فواتير بيضرب FK constraint (P2003) وبيقع
+// في catch عام بيرجع "Cannot delete patient." بدون أي تفاصيل.
+// أخطر من كده: Visit/Prescription/Booking/Attachment كلها Cascade —
+// مريض عنده زيارات بس من غير مواعيد كان الحذف "ينجح" ويمسح
+// السجلات الطبية بصمت!
+//
+// الحل:
+// Case A — مريض من غير أي سجلات: حذف نهائي آمن + audit log.
+// Case B — مريض له سجلات: رفض الحذف مع أعداد السجلات الحقيقية
+//          من الداتابيز + بديل الأرشفة (archivedAt).
+// ═══════════════════════════════════════════════════════
+
+export type PatientDeletionCounts = {
+  appointments: number
+  visits: number
+  prescriptions: number
+  invoices: number
+  payments: number
+  labOrders: number
+  labReports: number
+  attachments: number
+  bookings: number
+  galleryItems: number
+  allergies: number
+  medicalHistory: number
+  surgicalHistory: number
+}
+
+export type PatientDeletionInfo = {
+  canHardDelete: boolean
+  counts: PatientDeletionCounts
+}
+
+async function countPatientDependencies(patientId: string): Promise<PatientDeletionCounts> {
+  const [
+    appointments,
+    visits,
+    prescriptions,
+    invoices,
+    payments,
+    labOrders,
+    labReports,
+    attachments,
+    bookings,
+    galleryItems,
+    allergies,
+    medicalHistory,
+    surgicalHistory,
+  ] = await Promise.all([
+    prisma.appointment.count({ where: { patientId } }),
+    prisma.visit.count({ where: { patientId } }),
+    prisma.prescription.count({ where: { patientId } }),
+    prisma.invoice.count({ where: { patientId } }),
+    prisma.payment.count({ where: { invoice: { patientId } } }),
+    prisma.labOrder.count({ where: { patientId } }),
+    prisma.labReport.count({ where: { patientId } }),
+    prisma.attachment.count({ where: { patientId } }),
+    prisma.booking.count({ where: { patientId } }),
+    prisma.galleryItem.count({ where: { patientId } }),
+    prisma.patientAllergy.count({ where: { patientId } }),
+    prisma.patientMedicalHistory.count({ where: { patientId } }),
+    prisma.patientSurgicalHistory.count({ where: { patientId } }),
+  ])
+
+  return {
+    appointments,
+    visits,
+    prescriptions,
+    invoices,
+    payments,
+    labOrders,
+    labReports,
+    attachments,
+    bookings,
+    galleryItems,
+    allergies,
+    medicalHistory,
+    surgicalHistory,
+  }
+}
+
+// ─── Get Patient Deletion Info (للـ dialog قبل الحذف) ────
+export async function getPatientDeletionInfo(patientId: string): Promise<ActionResult<PatientDeletionInfo>> {
+  try {
+    const { clinicId } = await requireRole("SUPER_ADMIN", "ADMIN")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+
+    const patient = await prisma.patient.findFirst({
+      where: { id: patientId, clinicId },
+      select: { id: true, fullName: true, archivedAt: true },
+    })
+    if (!patient) return { success: false, error: "Patient not found" }
+
+    const counts = await countPatientDependencies(patientId)
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
+
+    return { success: true, data: { canHardDelete: total === 0, counts } }
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to load patient deletion info." }
+  }
+}
+
+// ─── Delete Patient ──────────────────────────────────
+export async function deletePatient(patientId: string): Promise<ActionResult<PatientDeletionInfo>> {
+  try {
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    // ── TASK 3: grantable per user; legacy receptionists stay blocked.
+    await requireUserPermission("patients.delete")
+
+    const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId: clinicId } })
+    if (!existing) return { success: false, error: "Patient not found" }
+
+    // ✅ TASK 1 FIX: بنعدّ السجلات المرتبطة الحقيقية قبل الحذف
+    const counts = await countPatientDependencies(patientId)
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
+
+    // Case B — له تاريخ طبي/مالي: ممنوع الحذف النهائي، الأرشفة هي الحل
+    if (total > 0) {
+      return {
+        success: false,
+        error: "This patient has associated medical or financial records and cannot be permanently deleted. You can archive this patient instead.",
+        data: { canHardDelete: false, counts },
+      }
+    }
+
+    // Case A — من غير أي سجلات: حذف نهائي آمن
+    // (نستخدم delete بحيث أي FK جديد يترصّد بوضوح بدل ما يمسح شئ بالغلط)
+    try {
+      await prisma.patient.delete({ where: { id: patientId } })
+    } catch (fkError: any) {
+      // حماية إضافية من race condition (سجل اتعمل بين العد والحذف)
+      if (fkError?.code === "P2003") {
+        const freshCounts = await countPatientDependencies(patientId)
+        return {
+          success: false,
+          error: "This patient has associated medical or financial records and cannot be permanently deleted. You can archive this patient instead.",
+          data: { canHardDelete: false, counts: freshCounts },
+        }
+      }
+      throw fkError
+    }
+
+    await auditLog({ clinicId, userId, action: "DELETE", entityType: "PATIENT", entityId: patientId, oldValues: existing })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Cannot delete patient." }
+  }
+
+  revalidatePath("/patients")
+  return { success: true, data: { canHardDelete: true, counts: {
+    appointments: 0, visits: 0, prescriptions: 0, invoices: 0, payments: 0,
+    labOrders: 0, labReports: 0, attachments: 0, bookings: 0, galleryItems: 0,
+    allergies: 0, medicalHistory: 0, surgicalHistory: 0,
+  } } }
+}
+
+// ─── Archive Patient ─────────────────────────────────
+// ✨ TASK 1: أرشفة آمنة — المريض بيختفي من القوائم والبحث الجديد،
+// وكل سجلاته الطبية والمالية بتفضل زي ما هي بالكامل.
+export async function archivePatient(patientId: string): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+
+    const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!existing) return { success: false, error: "Patient not found" }
+
+    if (existing.archivedAt) {
+      return { success: false, error: "Patient is already archived." }
+    }
+
+    const updated = await prisma.patient.update({
+      where: { id: patientId },
+      data: { archivedAt: new Date() },
+    })
+
+    await auditLog({
+      clinicId,
+      userId,
+      action: "ARCHIVE",
+      entityType: "PATIENT",
+      entityId: patientId,
+      oldValues: { archivedAt: existing.archivedAt },
+      newValues: { archivedAt: updated.archivedAt },
+    })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to archive patient." }
+  }
+
+  revalidatePath("/patients")
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ─── Restore Archived Patient ────────────────────────
+export async function restorePatient(patientId: string): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+
+    const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!existing) return { success: false, error: "Patient not found" }
+
+    if (!existing.archivedAt) {
+      return { success: false, error: "Patient is not archived." }
+    }
+
+    await prisma.patient.update({
+      where: { id: patientId },
+      data: { archivedAt: null },
+    })
+
+    await auditLog({
+      clinicId,
+      userId,
+      action: "RESTORE",
+      entityType: "PATIENT",
+      entityId: patientId,
+      oldValues: { archivedAt: existing.archivedAt },
+      newValues: { archivedAt: null },
+    })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to restore patient." }
+  }
+
+  revalidatePath("/patients")
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ─── Add Allergy ──────────────────────────────────
+export async function addAllergy(patientId: string, formData: FormData): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+
+    const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!patient) return { success: false, error: "Patient not found" }
+
+    const raw = {
+      allergen: formData.get("allergen") as string,
+      reaction: (formData.get("reaction") as string) || undefined,
+      severity: (formData.get("severity") as string) || undefined,
+      notes: (formData.get("notes") as string) || undefined,
+    }
+
+    const validated = allergySchema.safeParse(raw)
+    if (!validated.success) return { success: false, error: "Validation failed", fieldErrors: validated.error.flatten().fieldErrors as any }
+    // Prevent duplicate allergy for same patient
+    const existingAllergy = await prisma.patientAllergy.findFirst({
+      where: { patientId, allergen: validated.data.allergen }
+    })
+    if (existingAllergy) {
+      return { success: false, error: "This allergy is already recorded for this patient." }
+    }
+    const allergy = await prisma.patientAllergy.create({ data: { ...validated.data, patientId } })
+    await auditLog({ clinicId, userId, action: "CREATE", entityType: "ALLERGY", entityId: allergy.id, newValues: allergy })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    return { success: false, error: "Failed to add allergy." }
+  }
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ─── Add Medical History ──────────────────────────
+export async function addMedicalHistory(patientId: string, formData: FormData): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!patient) return { success: false, error: "Patient not found" }
+
+    const raw = {
+      condition: formData.get("condition") as string,
+      status: (formData.get("status") as string) || undefined,
+      diagnosedAt: (formData.get("diagnosedAt") as string) || undefined,
+      notes: (formData.get("notes") as string) || undefined,
+    }
+
+    const validated = medicalHistorySchema.safeParse(raw)
+    if (!validated.success) return { success: false, error: "Validation failed", fieldErrors: validated.error.flatten().fieldErrors as any }
+    const existingHistory = await prisma.patientMedicalHistory.findFirst({
+      where: { patientId, condition: validated.data.condition }
+    })
+    if (existingHistory) {
+      return { success: false, error: "This condition is already recorded for this patient." }
+    }
+    const history = await prisma.patientMedicalHistory.create({
+      data: { ...validated.data, patientId, diagnosedAt: validated.data.diagnosedAt ? new Date(validated.data.diagnosedAt) : null }
+    })
+
+    await auditLog({ clinicId, userId, action: "CREATE", entityType: "MEDICAL_HISTORY", entityId: history.id, newValues: history })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    return { success: false, error: "Failed to add medical history." }
+  }
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ─── Add Surgical History ──────────────────────────
+export async function addSurgicalHistory(patientId: string, formData: FormData): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!patient) return { success: false, error: "Patient not found" }
+
+    const raw = {
+      procedure: formData.get("procedure") as string,
+      performedAt: (formData.get("performedAt") as string) || undefined,
+      notes: (formData.get("notes") as string) || undefined,
+    }
+
+    const validated = surgicalHistorySchema.safeParse(raw)
+    if (!validated.success) return { success: false, error: "Validation failed", fieldErrors: validated.error.flatten().fieldErrors as any }
+    const existingSurgery = await prisma.patientSurgicalHistory.findFirst({
+      where: { patientId, procedure: validated.data.procedure }
+    })
+    if (existingSurgery) {
+      return { success: false, error: "This procedure is already recorded for this patient." }
+    }
+    const surgery = await prisma.patientSurgicalHistory.create({
+      data: { ...validated.data, patientId, performedAt: validated.data.performedAt ? new Date(validated.data.performedAt) : null }
+    })
+
+    await auditLog({ clinicId, userId, action: "CREATE", entityType: "SURGICAL_HISTORY", entityId: surgery.id, newValues: surgery })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    return { success: false, error: "Failed to add surgical history." }
+  }
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ─── Delete Allergy ────────────────────────────────
+export async function deleteAllergy(allergyId: string, patientId: string): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+
+    const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!patient) return { success: false, error: "Patient not found" }
+
+    const allergy = await prisma.patientAllergy.findFirst({ where: { id: allergyId, patientId } })
+    if (!allergy) return { success: false, error: "Allergy record not found" }
+
+    await prisma.patientAllergy.delete({ where: { id: allergyId } })
+    await auditLog({ clinicId, userId, action: "DELETE", entityType: "ALLERGY", entityId: allergyId, oldValues: allergy })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    return { success: false, error: "Failed to remove allergy." }
+  }
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ─── Delete Medical History ────────────────────────
+export async function deleteMedicalHistory(historyId: string, patientId: string): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+
+    const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!patient) return { success: false, error: "Patient not found" }
+
+    const history = await prisma.patientMedicalHistory.findFirst({ where: { id: historyId, patientId } })
+    if (!history) return { success: false, error: "Medical history record not found" }
+
+    await prisma.patientMedicalHistory.delete({ where: { id: historyId } })
+    await auditLog({ clinicId, userId, action: "DELETE", entityType: "MEDICAL_HISTORY", entityId: historyId, oldValues: history })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    return { success: false, error: "Failed to remove medical history." }
+  }
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}
+
+// ─── Delete Surgical History ───────────────────────
+export async function deleteSurgicalHistory(surgeryId: string, patientId: string): Promise<ActionResult> {
+  try {
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+
+    const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
+    if (!patient) return { success: false, error: "Patient not found" }
+
+    const surgery = await prisma.patientSurgicalHistory.findFirst({ where: { id: surgeryId, patientId } })
+    if (!surgery) return { success: false, error: "Surgical history record not found" }
+
+    await prisma.patientSurgicalHistory.delete({ where: { id: surgeryId } })
+    await auditLog({ clinicId, userId, action: "DELETE", entityType: "SURGICAL_HISTORY", entityId: surgeryId, oldValues: surgery })
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    return { success: false, error: "Failed to remove surgical history." }
+  }
+  revalidatePath(`/patients/${patientId}`)
+  return { success: true }
+}    
+
+
+FILE: src/lib/services/visit-pricing.ts
+// src/lib/services/visit-pricing.ts
+// ✨ TASK 4 (spec §14-§18): المصدر الوحيد لحساب سعر الزيارته سيرفر سايد.
+//
+// القواعد الصارمة:
+//   1. مفيش ثقة بأسعار من العميل — السعر الافتراضي بيتقرأ من الداتابيز دايمًا.
+//   2. الـ visitTypeId لازم يكون تابع لنفس العيادة (tenant isolation §30).
+//   3. لازم يكون نشط (INACTIVE مرفوض للحجوزات الجديدة — §22).
+//   4. التعديل على السعر (override) مسموح للمايسترة العادية بس بيتسجل بالكامل:
+//      السعر الأصلي + النهائي + المستخدم + الوقت + السبب الاختياري (§17).
+//   5. مفيش أسعار سالبة (§18).
+//
+// الـ snapshot بيتخزن على الموعد (Appointment) وبيتسحب على الزيارة (Visit)
+// لضمان إن الفاتورة تستخدم السعر النهائي الفعلي مهما تغير بعدها (§19/§32).
+
+// ملاحظة: الـ db handle ده بيستقبل prisma أو tx جوه transaction — نفس النمط
+// المعتمد في createPaymentRecord(tx: any) في payment-workflow.ts.
+
+export type VisitPriceSnapshotInput = {
+  visitTypeId: string
+  /** السعر اللي المستخدم عدّله (اختياري — لو مبعتش يبقى الافتراضي من الكتالوج) */
+  priceOverride?: number | string | null
+  priceOverrideReason?: string | null
+  overriddenById?: string | null
+  overriddenByName?: string | null
+}
+
+export type VisitPriceSnapshot = {
+  visitTypeId: string
+  visitTypeName: string
+  basePrice: number
+  finalPrice: number
+  priceOverridden: boolean
+  priceOverrideReason: string | null
+  priceOverriddenById: string | null
+  priceOverriddenByName: string | null
+  priceOverriddenAt: Date | null
+}
+
+export type VisitPriceResolution = {
+  ok: boolean
+  /** رسالة الخطأ عند الفشل — مستخدمة بعد فحص ok فقط */
+  error?: string
+  /** الـ snapshot عند النجاح — مستخدم بعد فحص ok && snapshot فقط */
+  snapshot?: VisitPriceSnapshot
+}
+
+function toNumber(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === "") return null
+  const n = typeof value === "number" ? value : Number(String(value).trim())
+  return Number.isFinite(n) ? n : null
+}
+
+/**
+ * يحل سعر الزيارة من كتالوج العيادة (سيرفر سايد) — مع أو بدون override.
+ * يستخدم مع prisma العادي أو جوه prisma.$transaction عبر tx.
+ */
+export async function resolveVisitPrice(
+  db: any,
+  clinicId: string,
+  input: VisitPriceSnapshotInput
+): Promise<VisitPriceResolution> {
+  const visitTypeId = String(input.visitTypeId || "").trim()
+  if (!visitTypeId) return { ok: false, error: "Visit type is required." }
+
+  // 1) نوع الزيارة لازم يكون من نفس العيادة + نشط (§18/§22/§30)
+  const visitType = await db.clinicVisitType.findFirst({
+    where: { id: visitTypeId, clinicId },
+    select: { id: true, name: true, nameAr: true, defaultPrice: true, isActive: true },
+  })
+
+  if (!visitType) {
+    return { ok: false, error: "Visit type not found for this clinic." }
+  }
+  if (!visitType.isActive) {
+    return { ok: false, error: "This visit type is inactive and cannot be selected for new visits." }
+  }
+
+  const basePrice = Number(visitType.defaultPrice)
+  if (!Number.isFinite(basePrice) || basePrice < 0) {
+    return { ok: false, error: "Configured visit type price is invalid." }
+  }
+
+  // 2) السعر النهائي: الافتراضي أو override متحقق من سيرفر (§16/§18)
+  const overrideNum = toNumber(input.priceOverride)
+  if (overrideNum !== null && overrideNum < 0) {
+    return { ok: false, error: "Visit price cannot be negative." }
+  }
+
+  const finalPrice = overrideNum !== null ? overrideNum : basePrice
+  const priceOverridden = overrideNum !== null && overrideNum !== basePrice
+
+  return {
+    ok: true,
+    snapshot: {
+      visitTypeId: visitType.id,
+      visitTypeName: visitType.name,
+      basePrice,
+      finalPrice,
+      priceOverridden,
+      priceOverrideReason: priceOverridden ? (input.priceOverrideReason || null) : null,
+      priceOverriddenById: priceOverridden ? (input.overriddenById || null) : null,
+      priceOverriddenByName: priceOverridden ? (input.overriddenByName || null) : null,
+      priceOverriddenAt: priceOverridden ? new Date() : null,
+    },
+  }
+}
+
+/** حقول الـ snapshot الجاهزة للـ prisma create/update على Appointment أو Visit. */
+export function priceSnapshotFields(snapshot: VisitPriceSnapshot) {
+  return {
+    visitTypeId: snapshot.visitTypeId,
+    visitTypeName: snapshot.visitTypeName,
+    basePrice: snapshot.basePrice,
+    finalPrice: snapshot.finalPrice,
+    priceOverridden: snapshot.priceOverridden,
+    priceOverrideReason: snapshot.priceOverrideReason,
+    priceOverriddenById: snapshot.priceOverriddenById,
+    priceOverriddenByName: snapshot.priceOverriddenByName,
+    priceOverriddenAt: snapshot.priceOverriddenAt,
+  }
+}
+
+
+FILE: src/lib/patients/patient-age.ts
+// src/lib/patients/patient-age.ts
+// ✨ TASK 4 (spec §5/§6/§8): المحرك المركزي الوحيد لحساب وعرض عمر المريض.
+//
+// القواعد الصارمة من المواصفات:
+//   1. ممنوع توليد تواريخ ميلاد مصطنعة (مفيش January 1 وهمي).
+//   2. لما يتعرف العمر بس → يتخزن العمر + تاريخ التسجيل، مش تاريخ ميلاد.
+//   3. سنة الميلاد لوحدها → عمر تقريبي (السنة الحالية − سنة الميلاد) بيتعرض كـ approximate.
+//   4. التاريخ الكامل أدق مصدر → يتحسب منه العمر بالظبط (بما فيها السنوات الكبيسة).
+//   5. كل أجزاء Nexora بتعرض العمر لازم تستخدم الملف ده (patient tables,
+//      appointments, prescriptions, medical records, laboratory...).
+//
+// الملف pure TypeScript — يعمل في server actions وفي client components
+// من غير أي اعتماد على Prisma أو next/headers.
+
+// ── Types (mirror of the Patient age columns — pass what you have) ──
+
+export type AgeSource = "EXACT_DOB" | "BIRTH_YEAR" | "AGE_ONLY"
+
+/** الشكل الأدنى اللي المحرك محتاجه من أي كائن مريض.
+ *  الحقول الاختيارية عشان يشتغل مع selects جزئية من غير أي كسور. */
+export type PatientAgeFields = {
+  dateOfBirth?: Date | string | null
+  birthYear?: number | null
+  ageAtRegistration?: number | null
+  ageRecordedAt?: Date | string | null
+  ageSource?: AgeSource | string | null
+}
+
+export type AgeInputMode = "AGE" | "BIRTH_YEAR" | "FULL_DOB"
+
+/** بيانات قسم "Age & Date of Birth" زي ما الفورم بيبعتها بالظبط. */
+export type FlexibleAgeInput = {
+  mode: AgeInputMode | string
+  /** Option A — العمر المعروف بالسنين */
+  ageYears?: number | string | null
+  /** Option B — سنة الميلاد (مثال: 1954) */
+  birthYear?: number | string | null
+  /** Option C — التاريخ الكامل (اليوم والشهر اختياريين، السنة إجبارية جوه الفورم) */
+  dobYear?: number | string | null
+  dobMonth?: number | string | null
+  dobDay?: number | string | null
+}
+
+export type ResolvedAge = {
+  /** التاريخ الكامل — فقط لما اليوم والشهر والسنة كلهم متوفرين. مفيش أبدًا تاريخ مصطنع. */
+  dateOfBirth: Date | null
+  /** سنة الميلاد — تتخزن لما المعروف سنة بس (أو سنة + شهر بدون يوم). */
+  birthYear: number | null
+  /** العمر وقت التسجيل — فقط لما المستخدم دخل العمر مباشرة. */
+  ageAtRegistration: number | null
+  /** تاريخ تسجيل العمر (للعرض والمرجعية) — null لو مفيش عمر مسجل. */
+  ageRecordedAt: Date | null
+  /** مصدر المعلومات المتاح — أدق مصدر بيكسب. */
+  ageSource: AgeSource | null
+  /** تحذيرات الاتساق (مثال: العمر وسنة الميلاد مش متطابقين) — غير مانعة للحفظ. */
+  warnings: string[]
+  /** أخطاء مانعة للحفظ (قيمة خارج النطاق... إلخ). */
+  errors: string[]
+}
+
+// ── قراءة الأرقام من قيم الفورم بأمان ──
+
+function toIntOrNull(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === "") return null
+  const n = typeof value === "number" ? value : Number(String(value).trim())
+  if (!Number.isFinite(n)) return null
+  return Math.trunc(n)
+}
+
+function toDateOrNull(value: Date | string | null | undefined): Date | null {
+  if (!value) return null
+  const d = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+// ── §6: حساب العمر بالظبط من التاريخ الكامل (leap-year safe) ──
+
+export function computeExactAge(dateOfBirth: Date, at: Date = new Date()): number {
+  let age = at.getFullYear() - dateOfBirth.getFullYear()
+  const monthDiff = at.getMonth() - dateOfBirth.getMonth()
+  if (monthDiff < 0 || (monthDiff === 0 && at.getDate() < dateOfBirth.getDate())) {
+    age -= 1
+  }
+  return Math.max(0, age)
+}
+
+// ── §4/§5: تحويل إدخال العمر المرن لقيم تخزين آمنة ──
+
+export function resolveFlexibleAge(input: FlexibleAgeInput, now: Date = new Date()): ResolvedAge {
+  const warnings: string[] = []
+  const errors: string[] = []
+
+  const mode = String(input.mode || "").toUpperCase()
+
+  // Option C — Full DOB (الأدق أولًا لو المستخدم اختاره)
+  const dobYear = toIntOrNull(input.dobYear)
+  const dobMonth = toIntOrNull(input.dobMonth)
+  const dobDay = toIntOrNull(input.dobDay)
+  const hasDobYear = dobYear !== null
+  const hasDobMonth = dobMonth !== null
+  const hasDobDay = dobDay !== null
+
+  // Option B — Birth Year
+  const birthYearInput = toIntOrNull(input.birthYear)
+
+  // Option A — Age
+  const ageInput = toIntOrNull(input.ageYears)
+
+  // ═══ منع التواريخ المصطنعة نهائيًا ═══
+  // التاريخ الكامل يتقبل فقط لما السنة + الشهر + اليوم موجودين مع بعض.
+  // سنة بدون شهر/يوم → birthYear (مصدر BIRTH_YEAR) — مفيش January 1 وهمي.
+  // سنة + شهر بدون يوم → برضه birthYear (مصدر BIRTH_YEAR) — نحتفظ بالشهر كسياق
+  // في التحذيرات بس من غير ما نكذب على الداتابيز بتاريخ كامل.
+  let dateOfBirth: Date | null = null
+  let yearOnlyBirthYear: number | null = null
+  if (hasDobYear) {
+    if (!hasDobMonth || !hasDobDay) {
+      // سنة بدون شهر/يوم (أو سنة+شهر بدون يوم) → birthYear فقط — مفيش تاريخ مصطنع
+      if (dobYear! < 1900 || dobYear! > now.getFullYear()) {
+        errors.push(`Birth year must be between 1900 and ${now.getFullYear()}.`)
+      } else {
+        yearOnlyBirthYear = dobYear
+        warnings.push(
+          hasDobMonth
+            ? "Birth year and month were saved without an exact day — stored as birth year only, no fabricated date."
+            : "Only the birth year was saved — no fabricated date of birth was created."
+        )
+      }
+    } else {
+      // السنة إجبارية جوه الفورم في وضع FULL_DOB — والشهر/اليوم اتحقق موجودين
+      const candidate = new Date(Date.UTC(dobYear!, dobMonth! - 1, dobDay!))
+      const validReal =
+        candidate.getUTCFullYear() === dobYear &&
+        candidate.getUTCMonth() === dobMonth! - 1 &&
+        candidate.getUTCDate() === dobDay
+      if (!validReal) {
+        errors.push("That date of birth does not exist (check day/month values).")
+      } else if (candidate.getTime() > now.getTime()) {
+        errors.push("Date of birth cannot be in the future.")
+      } else if (dobYear! < 1900) {
+        errors.push("Birth year looks too old — please double-check it.")
+      } else {
+        dateOfBirth = new Date(dobYear!, dobMonth! - 1, dobDay!)
+      }
+    }
+  }
+
+  // نطاقات صحيحة للسنة والعمر
+  if (birthYearInput !== null) {
+    if (birthYearInput < 1900 || birthYearInput > now.getFullYear()) {
+      errors.push(`Birth year must be between 1900 and ${now.getFullYear()}.`)
+    }
+  }
+  if (ageInput !== null && (ageInput < 0 || ageInput > 130)) {
+    errors.push("Age must be between 0 and 130 years.")
+  }
+
+  // تحذير الاتساق §4: لو العمر وسنة الميلاد الاتنين متوفرة — نقارن ونحذر من غير ما نكتب فوق حد فيهم
+  if (ageInput !== null && birthYearInput !== null && errors.length === 0) {
+    const expectedFromYear = now.getFullYear() - birthYearInput
+    if (Math.abs(expectedFromYear - ageInput) >= 2) {
+      warnings.push(
+        `Age (${ageInput}) and birth year (${birthYearInput}) differ by about ${Math.abs(expectedFromYear - ageInput)} years — please confirm both are correct.`
+      )
+    }
+  }
+
+  // ═══ اختيار المصدر: الأدق بيكسب (§4) ═══
+  if (dateOfBirth) {
+    return { dateOfBirth, birthYear: dobYear, ageAtRegistration: null, ageRecordedAt: null, ageSource: "EXACT_DOB", warnings, errors }
+  }
+
+  if (birthYearInput !== null && errors.length === 0) {
+    // ملاحظة: لو الفورم بعت عمر + سنة مع بعض ومفيش تاريخ كامل — الاتنين بيتخزنوا
+    // (المواصفة §4: "Never silently overwrite one with the other") والمصدر بيتسجل BIRTH_YEAR.
+    const ageRecordedAt = ageInput !== null ? now : null
+    return {
+      dateOfBirth: null,
+      birthYear: birthYearInput,
+      ageAtRegistration: ageInput,
+      ageRecordedAt,
+      ageSource: "BIRTH_YEAR",
+      warnings,
+      errors,
+    }
+  }
+
+  // سنة جاية من وضع FULL_DOB بدون يوم/شهر كامل — نفس مسار BIRTH_YEAR (بدون تاريخ مصطنع)
+  if (yearOnlyBirthYear !== null && errors.length === 0) {
+    return {
+      dateOfBirth: null,
+      birthYear: yearOnlyBirthYear,
+      ageAtRegistration: ageInput,
+      ageRecordedAt: ageInput !== null ? now : null,
+      ageSource: "BIRTH_YEAR",
+      warnings,
+      errors,
+    }
+  }
+
+  if (ageInput !== null && errors.length === 0) {
+    return { dateOfBirth: null, birthYear: null, ageAtRegistration: ageInput, ageRecordedAt: now, ageSource: "AGE_ONLY", warnings, errors }
+  }
+
+  // مفيش أي مصدر — المرض optional حسب سياسة العيادة (§4: لا تخترع معلومات ميلاد)
+  return { dateOfBirth: null, birthYear: null, ageAtRegistration: null, ageRecordedAt: null, ageSource: null, warnings, errors }
+}
+
+// ── §6/§8: العرض الموحد — نفس المنطق في كل صفحات Nexora ──
+
+export type PatientAgeDisplay = {
+  /** العمر المعروض: "72 years" / "Approximately 72 years" / "18 months" */
+  ageLabel: string | null
+  /** تقريبي؟ (سنة ميلاد أو عمر مسجل) */
+  isApproximate: boolean
+  /** "Born 1954" لما السنة هي المتاح */
+  birthYearLabel: string | null
+  /** "DOB: 15/06/1954" للتاريخ الكامل */
+  dobLabel: string | null
+  /** سطر مختصر للاستخدام في الجداول والوصفات */
+  short: string | null
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0")
+}
+
+function formatDobLabel(d: Date): string {
+  return `DOB: ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`
+}
+
+function pluralYears(years: number): string {
+  return `${years} ${years === 1 ? "year" : "years"}`
+}
+
+/** العرض الموحد للعمر من أي شكل مريض — نفس المنطق في كل Nexora (§6). */
+export function getPatientAgeDisplay(patient: PatientAgeFields, now: Date = new Date()): PatientAgeDisplay {
+  const dob = toDateOrNull(patient.dateOfBirth)
+  const birthYear = patient.birthYear ?? null
+  const ageAtRegistration = patient.ageAtRegistration ?? null
+  const ageRecordedAt = toDateOrNull(patient.ageRecordedAt)
+  const source = (patient.ageSource as AgeSource | null | undefined) || null
+
+  // 1) التاريخ الكامل — الأدق (حتى لو ageSource فاضت في بيانات قديمة، وجود التاريخ كافي)
+  if (dob || source === "EXACT_DOB") {
+    if (dob) {
+      const years = computeExactAge(dob, now)
+      // رضّع أقل من سنتين → نعرض بالشهور (مفيد طبيًا في الوصفات)
+      const totalMonths = Math.max(
+        0,
+        (now.getFullYear() - dob.getFullYear()) * 12 + (now.getMonth() - dob.getMonth())
+      )
+      const ageLabel = years < 2 ? `${totalMonths} months` : pluralYears(years)
+      const dobLabel = formatDobLabel(dob)
+      return { ageLabel, isApproximate: false, birthYearLabel: null, dobLabel, short: dobLabel }
+    }
+  }
+
+  // 2) سنة الميلاد — عمر تقريبي معلن
+  if (source === "BIRTH_YEAR" || (birthYear !== null && !dob)) {
+    if (birthYear !== null) {
+      const approx = Math.max(0, now.getFullYear() - birthYear)
+      return {
+        ageLabel: `Approximately ${pluralYears(approx)}`,
+        isApproximate: true,
+        birthYearLabel: `Born ${birthYear}`,
+        dobLabel: null,
+        short: `Born ${birthYear}`,
+      }
+    }
+  }
+
+  // 3) العمر المسجل وقت التسجيل — بيتعرض مع تاريخ التسجيل وبيتوضح إنه تقريبي
+  if (source === "AGE_ONLY" || (ageAtRegistration !== null && !dob)) {
+    if (ageAtRegistration !== null) {
+      const recorded = ageRecordedAt ? ` as of ${pad2(ageRecordedAt.getDate())}/${pad2(ageRecordedAt.getMonth() + 1)}/${ageRecordedAt.getFullYear()}` : ""
+      return {
+        ageLabel: `Approximately ${pluralYears(ageAtRegistration)}${recorded}`,
+        isApproximate: true,
+        birthYearLabel: null,
+        dobLabel: null,
+        short: `≈ ${pluralYears(ageAtRegistration)}`,
+      }
+    }
+  }
+
+  // 4) مفيش معلومات عمر — نعرض "—" من غير ما نخترع حاجة
+  return { ageLabel: null, isApproximate: false, birthYearLabel: null, dobLabel: null, short: null }
+}
+
+/** سطر موحّد للجداول والقوائم (§6/§8):
+ *  تاريخ كامل → العمر بالظبط ("72 years" — و"2 months" للرضّع)؛
+ *  سنة ميلاد → "Born 1954"؛ عمر مسجل → "≈ 72 years"؛ ولا حاجة → "—". */
+export function getPatientAgeLabel(patient: PatientAgeFields, now: Date = new Date()): string {
+  const d = getPatientAgeDisplay(patient, now)
+  if (d.dobLabel) return d.ageLabel || d.dobLabel
+  return d.short || d.birthYearLabel || "—"
+}
+
+/** وصفة طبية: "Age: 72 years" أو "Age: Born 1954 (approx.)" — من غير أي تواريخ مختلقة. */
+export function getPrescriptionAgeLine(patient: PatientAgeFields, now: Date = new Date()): string {
+  const d = getPatientAgeDisplay(patient, now)
+  if (d.dobLabel) return `Age: ${d.ageLabel}`
+  if (d.ageLabel) return `Age: ${d.ageLabel.replace("Approximately ", "").trim()} (approx.)`
+  if (d.birthYearLabel) return `Age: ${d.birthYearLabel} (approx.)`
+  return "Age: —"
+}
+

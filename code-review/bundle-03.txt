@@ -9936,31 +9936,43 @@ model Clinic {
 }
 
 model Patient {
-  id              String                   @id @default(cuid())
-  fullName        String
-  phone           String
-  email           String?
-  gender          Gender
-  dateOfBirth     DateTime
-  address         String?
-  allergies       PatientAllergy[]
-  medicalHistory  PatientMedicalHistory[]
-  surgicalHistory PatientSurgicalHistory[]
-  clinicId        String
-  branchId        String?
-  clinic          Clinic                   @relation(fields: [clinicId], references: [id], onDelete: Restrict)
-  branch          Branch?                  @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  appointments    Appointment[]
-  invoices        Invoice[]
-  visits          Visit[]
-  attachments     Attachment[]
-  prescriptions   Prescription[]
-  bookings        Booking[]
-  galleryItems    GalleryItem[]
-  labOrders       LabOrder[]
-  labReports      LabReport[]
-  createdAt       DateTime                 @default(now())
-  updatedAt       DateTime                 @updatedAt
+  id                String                   @id @default(cuid())
+  fullName          String
+  phone             String
+  email             String?
+  gender            Gender
+
+  // Flexible age and date of birth
+  dateOfBirth       DateTime?
+  birthYear         Int?
+  ageAtRegistration Int?
+  ageRecordedAt     DateTime?
+  ageSource         AgeSource?
+
+  address           String?
+
+  allergies         PatientAllergy[]
+  medicalHistory    PatientMedicalHistory[]
+  surgicalHistory   PatientSurgicalHistory[]
+
+  clinicId          String
+  branchId          String?
+
+  clinic            Clinic                   @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  branch            Branch?                  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  appointments      Appointment[]
+  invoices          Invoice[]
+  visits            Visit[]
+  attachments       Attachment[]
+  prescriptions     Prescription[]
+  bookings          Booking[]
+  galleryItems      GalleryItem[]
+  labOrders         LabOrder[]
+  labReports        LabReport[]
+
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
 
   @@index([clinicId])
   @@index([branchId])
@@ -15044,7 +15056,7 @@ type Booking = {
   status: string
   createdAt: Date
   branchId: string | null
-  patient: { fullName: string; phone: string; gender: string; dateOfBirth: Date; id: string }
+  patient: { fullName: string; phone: string; gender: string; dateOfBirth: Date | null; id: string }
   doctor: { name: string; image?: string | null; specialty?: string | null }
   appointment: {
     dateTime: Date | null
@@ -15065,7 +15077,8 @@ const statusConfig: Record<string, { label: string; bg: string; text: string; bo
   NO_SHOW:    { label: "No Show",     bg: "bg-red-50",      text: "text-red-700",      border: "border-red-200",      dot: "bg-red-500" },
 }
 
-function calcAge(dob: Date): number {
+function calcAge(dob: Date | null): number | null {
+  if (!dob) return null
   const today = new Date()
   const b = new Date(dob)
   let age = today.getFullYear() - b.getFullYear()
@@ -15249,7 +15262,14 @@ export function BookingDetailsDrawer({
               <InfoRow label="Phone" value={booking.patient.phone} />
               <div className="flex gap-6">
                 <InfoRow label="Gender" value={booking.patient.gender} />
-                <InfoRow label="Age" value={`${calcAge(booking.patient.dateOfBirth)} years`} />
+                <InfoRow
+  label="Age"
+  value={
+    booking.patient.dateOfBirth
+      ? `${calcAge(booking.patient.dateOfBirth)} years`
+      : "Not provided"
+  }
+/>
               </div>
             </div>
           </section>
@@ -15463,7 +15483,7 @@ type Booking = {
   status: string
   createdAt: Date
   branchId: string | null
-  patient: { fullName: string; phone: string; gender: string; dateOfBirth: Date; id: string }
+  patient: { fullName: string; phone: string; gender: string; dateOfBirth: Date | null; id: string }
   doctor: { name: string; image?: string | null; specialty?: string | null }
   appointment: {
     dateTime: Date | null

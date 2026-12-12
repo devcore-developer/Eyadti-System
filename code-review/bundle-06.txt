@@ -924,7 +924,7 @@ import { auditLog } from "@/lib/services/audit"
 
 // ─── Search Patient (For Reception) ───────────────────
 // FIX: Changed to use requireRole() to extract clinicId securely from session
-export async function searchPatients(query: string): Promise<ActionResult<{ id: string; phone: string; fullName: string; gender: string; dateOfBirth: Date }[]>> {
+export async function searchPatients(query: string): Promise<ActionResult<{ id: string; phone: string; fullName: string; gender: string; dateOfBirth: Date | null }[]>> {
   try {
     const { clinicId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
     
