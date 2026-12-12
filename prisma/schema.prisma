@@ -323,9 +323,11 @@ model Patient {
   email           String?
   archivedAt      DateTime?
   gender          Gender
-  dateOfBirth     DateTime?
-  birthYear       Int?
-  ageSource       AgeSource?
+  dateOfBirth       DateTime?
+  birthYear         Int?
+  ageAtRegistration Int?
+  ageRecordedAt     DateTime?
+  ageSource         AgeSource?
   address         String?
   allergies       PatientAllergy[]
   medicalHistory  PatientMedicalHistory[]
@@ -1007,10 +1009,17 @@ model Appointment {
   type      AppointmentType   @default(SCHEDULED)
   status    AppointmentStatus @default(SCHEDULED)
 
-  // ── Task 4: Visit Type & Price Enforcement ──
-  visitTypeId     String?
-  visitType       ClinicVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: SetNull)
-  priceOverridden Boolean          @default(false)
+  // ── Task 4 (§31/§32): Visit Type & Price Snapshot — ثابت بعد الحجز ──
+  visitTypeId           String?
+  visitType             ClinicVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: SetNull)
+  visitTypeName         String?
+  basePrice             Decimal?         @db.Decimal(10, 2)
+  finalPrice            Decimal?         @db.Decimal(10, 2)
+  priceOverridden       Boolean          @default(false)
+  priceOverrideReason   String?
+  priceOverriddenById   String?
+  priceOverriddenByName String?
+  priceOverriddenAt     DateTime?
 
   arrivedAt DateTime?
   createdAt DateTime  @default(now())
@@ -1048,10 +1057,16 @@ model Visit {
   priority      Priority    @default(MEDIUM)
   checkedInAt   DateTime?
 
-  // ── Task 4: Visit Type & Price Enforcement ──
-  visitTypeId     String?
-  visitType       ClinicVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: SetNull)
-  priceOverridden Boolean          @default(false)
+  // ── Task 4 (§31/§32): Visit Type & Price Snapshot — ثابت بعد الحجز ──
+  visitTypeId           String?
+  visitType             ClinicVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: SetNull)
+  visitTypeName         String?
+  basePrice             Decimal?         @db.Decimal(10, 2)
+  priceOverridden       Boolean          @default(false)
+  priceOverrideReason   String?
+  priceOverriddenById   String?
+  priceOverriddenByName String?
+  priceOverriddenAt     DateTime?
   finalPrice      Decimal?         @db.Decimal(10, 2)
 
   createdAt DateTime @default(now())
