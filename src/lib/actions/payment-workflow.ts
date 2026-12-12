@@ -2,10 +2,12 @@
 
 import { prisma } from "@/lib/db"
 import { requireRole } from "@/lib/permissions"
+import { requireUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
 import { PaymentMethod, InvoiceStatus, AppointmentStatus, PaymentWorkflow } from "@prisma/client"
 import type { ActionResult } from "@/types"
 import { revalidatePath } from "next/cache"
 import { auditLog } from "@/lib/services/audit"
+import { resolveVisitPrice } from "@/lib/services/visit-pricing" // ✨ TASK 4 (§18)
 
 // ══════════════════════════════════════════════════════════════
 // TYPES
@@ -136,6 +138,8 @@ export async function addPaymentToExistingInvoice(data: {
 }): Promise<ActionResult & { newTotalPaid?: number; newRemaining?: number; newStatus?: string }> {
   try {
     const { userId, clinicId: sessionClinicId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("payments.record")
     const clinicId = data.clinicId || sessionClinicId
 
     if (!clinicId) return { success: false, error: "Clinic ID is missing." }
@@ -201,10 +205,34 @@ export async function addPaymentToExistingInvoice(data: {
 export async function createPreVisitPayment(data: {
   appointmentId: string; patientId: string; amount: number; paidAmount: number;
   paymentMethod: PaymentMethod; description: string; clinicId: string; branchId?: string | null;
+  visitTypeId?: string | null          // ✨ TASK 4 (§18): نوع الزيارة → السعر من كتالوج العيادة سيرفر سايد
+  finalPrice?: number | null           // ✨ TASK 4 (§16): السعر النهائي بعد التعديل (يتحقق سيرفر — مفيش سالب)
+  priceOverrideReason?: string | null  // ✨ TASK 4 (§17): سبب التعديل بيتحفظ للمراجعة
 }): Promise<ActionResult & { invoiceId?: string }> {
   try {
     const { userId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
-    const { appointmentId, patientId, amount, paidAmount, paymentMethod, description, clinicId, branchId } = data
+    // ── TASK 3 ──
+    await requireUserPermission("payments.record")
+    const { appointmentId, patientId, paidAmount, paymentMethod, clinicId, branchId } = data
+    let amount = data.amount
+    let description = data.description
+
+    // ✨ TASK 4 (§18/§19): لو الحجز مرتبط بنوع زيارة من الكتالوج — السعر بيتحل
+    // سيرفر سايد من الداتابيز (الافتراضي أو override متحقق ≥ 0) ومبلغ العميل
+    // يتجاهل تمامًا. النوع لازم يكون نشط وتابع لنفس العيادة (§22/§30).
+    if (data.visitTypeId) {
+      const resolution = await resolveVisitPrice(prisma, clinicId, {
+        visitTypeId: data.visitTypeId,
+        priceOverride: data.finalPrice ?? null,
+        priceOverrideReason: data.priceOverrideReason || null,
+        overriddenById: userId,
+      })
+      if (!resolution.ok || !resolution.snapshot) {
+        return { success: false, error: resolution.error || "Failed to resolve visit price." }
+      }
+      amount = resolution.snapshot.finalPrice
+      if (!description) description = resolution.snapshot.visitTypeName
+    }
 
     if (!appointmentId || !patientId || !amount || amount <= 0) return { success: false, error: "Missing required billing information" }
     if (paidAmount < 0) return { success: false, error: "Paid amount cannot be negative" }
@@ -329,10 +357,17 @@ export async function finalizeWaitingRoomEntry(data: {
 }): Promise<ActionResult & { visitId?: string; queueNumber?: number }> {
   try {
     const { userId, clinicId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("payments.record")
 
     const appointment = await prisma.appointment.findFirst({
       where: { id: data.appointmentId, clinicId },
-      select: { id: true, patientId: true, doctorId: true, dateTime: true, notes: true, status: true }
+      select: { id: true, patientId: true, doctorId: true, dateTime: true, notes: true, status: true,
+        // ✨ TASK 4 (§31): سعر الحجز snapshot بيتنقل للزيارة عند الدخول
+        visitTypeId: true, visitTypeName: true, basePrice: true, finalPrice: true,
+        priceOverridden: true, priceOverrideReason: true, priceOverriddenById: true,
+        priceOverriddenByName: true, priceOverriddenAt: true,
+      }
     })
 
     if (!appointment) return { success: false, error: "Appointment not found" }
@@ -369,6 +404,20 @@ export async function finalizeWaitingRoomEntry(data: {
           queueNumber,
           priority: data.isEmergency ? "URGENT" : "MEDIUM",
           checkedInAt: new Date(), // وقت تسجيل الوصول الفعلي يبقى منفصلاً
+          // ✨ TASK 4 (§31): نسخ سعر الحجز على الزيارة — ثابت بعد الحجز (§32)
+          ...(appointment.visitTypeId
+            ? {
+                visitTypeId: appointment.visitTypeId,
+                visitTypeName: appointment.visitTypeName,
+                basePrice: appointment.basePrice,
+                finalPrice: appointment.finalPrice,
+                priceOverridden: appointment.priceOverridden,
+                priceOverrideReason: appointment.priceOverrideReason,
+                priceOverriddenById: appointment.priceOverriddenById,
+                priceOverriddenByName: appointment.priceOverriddenByName,
+                priceOverriddenAt: appointment.priceOverriddenAt,
+              }
+            : {}),
         }
       })
 
@@ -403,6 +452,8 @@ export async function getSplitCheckInPaymentData(appointmentId: string): Promise
 > {
   try {
     const { clinicId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("invoices.view")
 
     const settings = await prisma.clinicSettings.findUnique({
       where: { clinicId },
@@ -456,6 +507,8 @@ export async function completePostVisitPayment(data: {
 }): Promise<ActionResult & { invoiceId?: string }> {
   try {
     const { userId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("payments.record")
     const { appointmentId, visitId, patientId, totalAmount, paidAmount, paymentMethod, description, clinicId, branchId } = data
 
     if (!visitId || !patientId) return { success: false, error: "Missing visit or patient ID." }
@@ -463,6 +516,24 @@ export async function completePostVisitPayment(data: {
     if (paidAmount < 0) return { success: false, error: "Paid amount cannot be negative." }
 
     const policy = await getClinicPaymentPolicy(clinicId)
+
+    // ✨ TASK 4 (§19): الزيارة المرتبطة بنوع زيارة من الكتالوج → الفاتورة تستخدم
+    // السعر النهائي الفعلي من الـ snapshot المحفوظ على الزيارة (سيرفر truth)،
+    // مش المبلغ المرسل من العميل. الزيارات القديمة من غير snapshot = نفس
+    // السلوك السابق بالظبط من غير أي تغيير.
+    let appliedTotal = totalAmount
+    let priceSource = "client_amount"
+    if (visitId) {
+      const visitForPrice = await prisma.visit.findFirst({
+        where: { id: visitId, clinicId },
+        select: { finalPrice: true },
+      })
+      if (visitForPrice && visitForPrice.finalPrice !== null) {
+        appliedTotal = Number(visitForPrice.finalPrice)
+        priceSource = "visit_price_snapshot"
+      }
+    }
+    if (appliedTotal < 0) return { success: false, error: "Total amount cannot be negative." }
 
     // ═══ PAY_BEFORE_VISIT: Payment already done — just complete visit ═══
     if (policy === PaymentWorkflow.PAY_BEFORE_VISIT) {
@@ -490,13 +561,13 @@ export async function completePostVisitPayment(data: {
           data: {
             patientId, clinicId, branchId: branchId || null,
             appointmentId: appointmentId || null,
-            amount: totalAmount,
-            status: paidAmount >= totalAmount ? InvoiceStatus.PAID : (paidAmount > 0 ? InvoiceStatus.PARTIAL : InvoiceStatus.UNPAID),
+            amount: appliedTotal, // ✨ TASK 4: السعر النهائي الفعلي (snapshot أو المبلغ القديم للزيارات القديمة)
+            status: paidAmount >= appliedTotal ? InvoiceStatus.PAID : (paidAmount > 0 ? InvoiceStatus.PARTIAL : InvoiceStatus.UNPAID),
             notes: description || "Medical Consultation",
           }
         })
         await tx.invoiceItem.create({
-          data: { invoiceId: invoice.id, description: description || "Medical Consultation", quantity: 1, unitPrice: totalAmount }
+          data: { invoiceId: invoice.id, description: description || "Medical Consultation", quantity: 1, unitPrice: appliedTotal } // ✨ TASK 4
         })
         if (paidAmount > 0) {
           await createPaymentRecord(tx, { invoiceId: invoice.id, amount: paidAmount, method: paymentMethod, recordedById: userId, clinicId, branchId })
@@ -509,7 +580,7 @@ export async function completePostVisitPayment(data: {
           clinicId, userId,
           action: "COMPLETE_POST_VISIT_PAYMENT" as any,
           entityType: "INVOICE", entityId: invoice.id,
-          newValues: { visitId, totalAmount, paidAmount, policy }
+          newValues: { visitId, totalAmount: appliedTotal, clientRequestedTotal: totalAmount, priceSource, paidAmount, policy } // ✨ TASK 4 (§17): الشفافية الكاملة
         })
         return { invoiceId: invoice.id }
       })
@@ -553,6 +624,8 @@ export async function completeSplitVisitWithServices(data: {
 }): Promise<ActionResult & { invoiceId?: string }> {
   try {
     const { userId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("payments.record")
 
     if (!data.visitId || !data.patientId) return { success: false, error: "Missing required fields." }
     if (data.paidAmount < 0) return { success: false, error: "Payment amount cannot be negative." }
@@ -823,4 +896,4 @@ export async function getWaitingRoomWithPaymentContext(clinicId: string) {
   }))
 
   return { policy, visits: enrichedVisits }
-}
+}                      

@@ -1,10 +1,31 @@
 "use server"
 
+// ── TASK 2 UPDATES (باقي الكود بتاع Task 1 زي ما هو بالظبط) ──
+//
+// 1) حارس الميزة (§20): كل أكشن بيتعدل على بيانات المرضى بيبدأ بـ
+//    requireRole(...) (الصلاحيات — نفس أدوار Task 1) وبعدها
+//    assertClinicFeature(clinicId, "PATIENTS") (الميزة — من محرك الاستحقاق).
+//    لو الميزة مطفية → FeatureDisabledError → رسالة واضحة للفرونت.
+//
+// 2) الطبيب المسؤول (§7/§8): createPatient/updatePatient بياخدوا
+//    primaryDoctorId من الفورم ويتم التحقق منهم سيرفر سايد عبر
+//    requireEligibleDoctor (طبيب عادي أو أدمن بقدرة طبيب، ACTIVE، ضمن نفس العيادة).
+//
+// 3) getEligibleDoctorsForClinic — قائمة الأطباء المؤهلين للـ dropdown.
+//
+// استثناء متعمد: searchPatients من غير حارس ميزة — لأنه بحث/اختيار
+// بتستخدمه تدفقات تانية شغالة (مواعيد/زيارات/حجز)، والوصول ليه لسه
+// محمي بالأدوار ونطاق العيادة. إدارة المرضى نفسها هي اللي متحوطة بالميزة.
+
 import { allergySchema, medicalHistorySchema, surgicalHistorySchema } from "@/lib/validations/patient"
 import { patientCreateSchema, patientUpdateSchema } from "@/lib/validations/patient"
 import { Gender } from "@prisma/client"
 import { prisma } from "@/lib/db"
 import { requireRole } from "@/lib/permissions"
+import { assertClinicFeature } from "@/lib/features/feature-check" // ← TASK 2 (hotfix: façade متوافقة مع كل إصدارات entitlements)
+import { requireUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
+import { resolveFlexibleAge } from "@/lib/patients/patient-age" // ✨ TASK 4 (العمر المرن)
+import { requireEligibleDoctor, getEligibleDoctors, type EligibleDoctor } from "@/lib/features/doctor-eligibility" // ← TASK 2
 import type { ActionResult } from "@/types"
 import { revalidatePath } from "next/cache"
 import { notifyPatientCreated } from "@/lib/notifications/events"
@@ -13,12 +34,13 @@ import { auditLog } from "@/lib/services/audit"
 
 // ─── Search Patient (For Reception) ───────────────────
 // FIX: Changed to use requireRole() to extract clinicId securely from session
-export async function searchPatients(query: string): Promise<ActionResult<{ id: string; phone: string; fullName: string; gender: string; dateOfBirth: Date }[]>> {
+export async function searchPatients(query: string): Promise<ActionResult<{ id: string; phone: string; fullName: string; gender: string; dateOfBirth: Date | null }[]>> {
   try {
     const { clinicId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
-    
+    await requireUserPermission("patients.view")
+
     if (!query || query.length < 2) return { success: true, data: [] }
-    
+
     const patients = await prisma.patient.findMany({
       where: {
         clinicId,
@@ -33,11 +55,11 @@ export async function searchPatients(query: string): Promise<ActionResult<{ id: 
           { fullName: { contains: query, mode: "insensitive" } },
         ],
       },
-      select: { 
-        id: true, 
-        fullName: true, 
-        phone: true, 
-        gender: true, 
+      select: {
+        id: true,
+        fullName: true,
+        phone: true,
+        gender: true,
         dateOfBirth: true,
         // ═══ أضف هذا مؤقتاً للتشخيص ═══
         // إذا كان هناك حقل status أو isArchived، ستبين هنا
@@ -50,7 +72,7 @@ export async function searchPatients(query: string): Promise<ActionResult<{ id: 
     })
 
     console.log(`[searchPatients] query="${query}" found=${patients.length} clinicId=${clinicId}`)
-    
+
     return { success: true, data: patients }
   } catch (error: any) {
     console.error("[searchPatients] ERROR:", error)
@@ -59,10 +81,61 @@ export async function searchPatients(query: string): Promise<ActionResult<{ id: 
   }
 }
 
+// ─── Get Eligible Doctors (للـ dropdown في فورم المريض — TASK 2) ────
+// طبيب عادي (DOCTOR) أو أدمن بقدرة طبيب (ADMIN + isDoctor) — كلهم ACTIVE
+// وضمن نفس العيادة. ADMIN بدون القدرة مش هيظهر أبدًا.
+export async function getEligibleDoctorsForClinic(): Promise<ActionResult<EligibleDoctor[]>> {
+  try {
+    const { clinicId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+    await assertClinicFeature(clinicId, "PATIENTS")
+    const doctors = await getEligibleDoctors(clinicId)
+    return { success: true, data: doctors }
+  } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
+    if (error.name === "AuthorizationError") return { success: false, error: error.message }
+    console.error(error)
+    return { success: false, error: "Failed to load doctors." }
+  }
+}
+
+// ─── ✨ TASK 4 (§4/§5): قراءة العمر المرن من الفورم ────
+// الترتيب: قسم Age & Date of Birth الجديد (ageMode) أولًا؛ وللمكوّنات القديمة
+// اللي لسه بتبعت dateOfBirth كامل نستخدمه زي ما هو. في الحالتين: مفيش أي
+// تاريخ ميلاد مصطنع — العمر لوحده بيتخزن مع تاريخ تسجيله، والسنة لوحدها BIRTH_YEAR.
+function readFlexibleAgeFromForm(formData: FormData, now: Date = new Date()) {
+  const ageMode = ((formData.get("ageMode") as string) || "").trim()
+  if (ageMode) {
+    return resolveFlexibleAge({
+      mode: ageMode,
+      ageYears: (formData.get("ageYears") as string) || null,
+      birthYear: (formData.get("birthYear") as string) || null,
+      dobYear: (formData.get("dobYear") as string) || null,
+      dobMonth: (formData.get("dobMonth") as string) || null,
+      dobDay: (formData.get("dobDay") as string) || null,
+    }, now)
+  }
+  // Legacy path — فورم قديم بيبعت dateOfBirth كامل
+  const legacyDob = ((formData.get("dateOfBirth") as string) || "").trim()
+  if (legacyDob) {
+    const d = new Date(legacyDob)
+    if (!Number.isNaN(d.getTime()) && d.getFullYear() >= 1900 && d <= now) {
+      return {
+        dateOfBirth: d, birthYear: d.getFullYear(), ageAtRegistration: null,
+        ageRecordedAt: null, ageSource: "EXACT_DOB" as const, warnings: [], errors: [],
+      }
+    }
+  }
+  return null // مفيش أي معلومة عمر في الفورم
+}
+
 // ─── Create Patient ──────────────────────────────────
 export async function createPatient(formData: FormData): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ✅ TASK 2: حارس الميزة — الصلاحيات فوق، والميزة هنا (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    // ── TASK 3: individual receptionist permission (after the role + feature layers) ──
+    await requireUserPermission("patients.create")
 
     const raw = {
       fullName: formData.get("fullName") as string,
@@ -82,7 +155,18 @@ export async function createPatient(formData: FormData): Promise<ActionResult> {
       }
     }
 
+    // ✅ TASK 2 (§7/§8): الطبيب المسؤول إجباري عند الإنشاء + تحقق سيرفر سايد
+    // (موجود، ACTIVE، طبيب عادي أو أدمن بقدرة طبيب، وضمن نفس العيادة)
+    const primaryDoctorId = ((formData.get("primaryDoctorId") as string) || "").trim()
+    await requireEligibleDoctor(clinicId, primaryDoctorId)
+
     await enforceUsageLimit(clinicId, "PATIENTS")
+
+    // ✨ TASK 4 (§4): أي مصدر عمر واحد كافي — وأي قيمة خارج النطاق تترفض هنا
+    const age = readFlexibleAgeFromForm(formData)
+    if (age && age.errors.length > 0) {
+      return { success: false, error: age.errors[0] }
+    }
 
     const patient = await prisma.patient.create({
       data: {
@@ -90,8 +174,14 @@ export async function createPatient(formData: FormData): Promise<ActionResult> {
         phone: validated.data.phone.trim(),
         email: validated.data.email?.trim() || null,
         gender: validated.data.gender as Gender,
-        dateOfBirth: new Date(validated.data.dateOfBirth),
+        // ✨ TASK 4: العمر المرن — التاريخ الكامل فقط لما اليوم والشهر والسنة متوفرين
+        dateOfBirth: age?.dateOfBirth ?? null,
+        birthYear: age?.birthYear ?? null,
+        ageAtRegistration: age?.ageAtRegistration ?? null,
+                ageRecordedAt: age?.ageRecordedAt ?? null,
+        ageSource: age?.ageSource ?? null,
         address: validated.data.address?.trim() || null,
+        primaryDoctorId: primaryDoctorId, // ← TASK 2: الطبيب المسؤول
         clinicId: clinicId,
       },
     })
@@ -101,6 +191,7 @@ export async function createPatient(formData: FormData): Promise<ActionResult> {
       await auditLog({ clinicId, userId, action: "CREATE", entityType: "PATIENT", entityId: patient.id, newValues: patient })
     }
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     console.error(error)
     return { success: false, error: error.message || "Failed to create patient." }
@@ -113,7 +204,13 @@ export async function createPatient(formData: FormData): Promise<ActionResult> {
 // ─── Update Patient ──────────────────────────────────
 export async function updatePatient(patientId: string, formData: FormData): Promise<ActionResult> {
   try {
-    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    // ── TASK 3: RECEPTIONIST is now reachable so a Clinic ADMIN can grant it;
+    // legacy receptionists lack patients.edit and stay blocked (unchanged behavior).
+    await requireUserPermission("patients.edit")
 
     const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId: clinicId } })
     if (!existing) return { success: false, error: "Patient not found" }
@@ -132,6 +229,21 @@ export async function updatePatient(patientId: string, formData: FormData): Prom
       return { success: false, error: "Validation failed", fieldErrors: validated.error.flatten().fieldErrors as Record<string, string[]> }
     }
 
+    // ✅ TASK 2 (§8): لو الفورم بعت طبيب مسؤول يتتحقق سيرفر سايد؛
+    // لو مبعتش (متصلين قديم) بيفضل القديم زي ما هو.
+    const primaryDoctorId = ((formData.get("primaryDoctorId") as string) || "").trim()
+    if (primaryDoctorId) {
+      await requireEligibleDoctor(clinicId, primaryDoctorId)
+    }
+
+    // ✨ TASK 4 (§7): تحديث العمر المرن — الفورم الجديد بيبعت ageMode دايمًا
+    // (فالترقية من سنة ميلاد لتاريخ كامل بتستبدل المصدر باتساق). لو العميل
+    // القديم مبعتش أي حقول عمر → المعلومات الحالية تفضل زي ما هي.
+    const age = readFlexibleAgeFromForm(formData)
+    if (age && age.errors.length > 0) {
+      return { success: false, error: age.errors[0] }
+    }
+
     const updatedPatient = await prisma.patient.update({
       where: { id: patientId },
       data: {
@@ -139,13 +251,23 @@ export async function updatePatient(patientId: string, formData: FormData): Prom
         phone: validated.data.phone.trim(),
         email: validated.data.email?.trim() || null,
         gender: validated.data.gender as Gender,
-        dateOfBirth: new Date(validated.data.dateOfBirth),
+        ...(age
+          ? {
+              dateOfBirth: age.dateOfBirth,
+              birthYear: age.birthYear,
+              ageAtRegistration: age.ageAtRegistration,
+              ageRecordedAt: age.ageRecordedAt,
+              ageSource: age.ageSource,
+            }
+          : {}),
         address: validated.data.address?.trim() || null,
+        ...(primaryDoctorId ? { primaryDoctorId } : {}),
       },
     })
 
     await auditLog({ clinicId, userId, action: "UPDATE", entityType: "PATIENT", entityId: patientId, oldValues: existing, newValues: updatedPatient })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     console.error(error)
     return { success: false, error: "Failed to update patient." }
@@ -247,6 +369,8 @@ async function countPatientDependencies(patientId: string): Promise<PatientDelet
 export async function getPatientDeletionInfo(patientId: string): Promise<ActionResult<PatientDeletionInfo>> {
   try {
     const { clinicId } = await requireRole("SUPER_ADMIN", "ADMIN")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
 
     const patient = await prisma.patient.findFirst({
       where: { id: patientId, clinicId },
@@ -259,6 +383,7 @@ export async function getPatientDeletionInfo(patientId: string): Promise<ActionR
 
     return { success: true, data: { canHardDelete: total === 0, counts } }
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     console.error(error)
     return { success: false, error: "Failed to load patient deletion info." }
@@ -268,7 +393,12 @@ export async function getPatientDeletionInfo(patientId: string): Promise<ActionR
 // ─── Delete Patient ──────────────────────────────────
 export async function deletePatient(patientId: string): Promise<ActionResult<PatientDeletionInfo>> {
   try {
-    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+    // ── TASK 3: grantable per user; legacy receptionists stay blocked.
+    await requireUserPermission("patients.delete")
 
     const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId: clinicId } })
     if (!existing) return { success: false, error: "Patient not found" }
@@ -305,6 +435,7 @@ export async function deletePatient(patientId: string): Promise<ActionResult<Pat
 
     await auditLog({ clinicId, userId, action: "DELETE", entityType: "PATIENT", entityId: patientId, oldValues: existing })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     console.error(error)
     return { success: false, error: "Cannot delete patient." }
@@ -324,6 +455,8 @@ export async function deletePatient(patientId: string): Promise<ActionResult<Pat
 export async function archivePatient(patientId: string): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
 
     const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
     if (!existing) return { success: false, error: "Patient not found" }
@@ -347,6 +480,7 @@ export async function archivePatient(patientId: string): Promise<ActionResult> {
       newValues: { archivedAt: updated.archivedAt },
     })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     console.error(error)
     return { success: false, error: "Failed to archive patient." }
@@ -361,6 +495,8 @@ export async function archivePatient(patientId: string): Promise<ActionResult> {
 export async function restorePatient(patientId: string): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
 
     const existing = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
     if (!existing) return { success: false, error: "Patient not found" }
@@ -384,6 +520,7 @@ export async function restorePatient(patientId: string): Promise<ActionResult> {
       newValues: { archivedAt: null },
     })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     console.error(error)
     return { success: false, error: "Failed to restore patient." }
@@ -398,7 +535,9 @@ export async function restorePatient(patientId: string): Promise<ActionResult> {
 export async function addAllergy(patientId: string, formData: FormData): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
-    
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
+
     const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
     if (!patient) return { success: false, error: "Patient not found" }
 
@@ -421,6 +560,7 @@ export async function addAllergy(patientId: string, formData: FormData): Promise
     const allergy = await prisma.patientAllergy.create({ data: { ...validated.data, patientId } })
     await auditLog({ clinicId, userId, action: "CREATE", entityType: "ALLERGY", entityId: allergy.id, newValues: allergy })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     return { success: false, error: "Failed to add allergy." }
   }
@@ -432,6 +572,8 @@ export async function addAllergy(patientId: string, formData: FormData): Promise
 export async function addMedicalHistory(patientId: string, formData: FormData): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
     const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
     if (!patient) return { success: false, error: "Patient not found" }
 
@@ -456,6 +598,7 @@ export async function addMedicalHistory(patientId: string, formData: FormData): 
 
     await auditLog({ clinicId, userId, action: "CREATE", entityType: "MEDICAL_HISTORY", entityId: history.id, newValues: history })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     return { success: false, error: "Failed to add medical history." }
   }
@@ -467,6 +610,8 @@ export async function addMedicalHistory(patientId: string, formData: FormData): 
 export async function addSurgicalHistory(patientId: string, formData: FormData): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
     const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
     if (!patient) return { success: false, error: "Patient not found" }
 
@@ -490,6 +635,7 @@ export async function addSurgicalHistory(patientId: string, formData: FormData):
 
     await auditLog({ clinicId, userId, action: "CREATE", entityType: "SURGICAL_HISTORY", entityId: surgery.id, newValues: surgery })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     return { success: false, error: "Failed to add surgical history." }
   }
@@ -501,6 +647,8 @@ export async function addSurgicalHistory(patientId: string, formData: FormData):
 export async function deleteAllergy(allergyId: string, patientId: string): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
 
     const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
     if (!patient) return { success: false, error: "Patient not found" }
@@ -511,6 +659,7 @@ export async function deleteAllergy(allergyId: string, patientId: string): Promi
     await prisma.patientAllergy.delete({ where: { id: allergyId } })
     await auditLog({ clinicId, userId, action: "DELETE", entityType: "ALLERGY", entityId: allergyId, oldValues: allergy })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     return { success: false, error: "Failed to remove allergy." }
   }
@@ -522,6 +671,8 @@ export async function deleteAllergy(allergyId: string, patientId: string): Promi
 export async function deleteMedicalHistory(historyId: string, patientId: string): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
 
     const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
     if (!patient) return { success: false, error: "Patient not found" }
@@ -532,6 +683,7 @@ export async function deleteMedicalHistory(historyId: string, patientId: string)
     await prisma.patientMedicalHistory.delete({ where: { id: historyId } })
     await auditLog({ clinicId, userId, action: "DELETE", entityType: "MEDICAL_HISTORY", entityId: historyId, oldValues: history })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     return { success: false, error: "Failed to remove medical history." }
   }
@@ -543,6 +695,8 @@ export async function deleteMedicalHistory(historyId: string, patientId: string)
 export async function deleteSurgicalHistory(surgeryId: string, patientId: string): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
 
     const patient = await prisma.patient.findFirst({ where: { id: patientId, clinicId } })
     if (!patient) return { success: false, error: "Patient not found" }
@@ -553,9 +707,10 @@ export async function deleteSurgicalHistory(surgeryId: string, patientId: string
     await prisma.patientSurgicalHistory.delete({ where: { id: surgeryId } })
     await auditLog({ clinicId, userId, action: "DELETE", entityType: "SURGICAL_HISTORY", entityId: surgeryId, oldValues: surgery })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     return { success: false, error: "Failed to remove surgical history." }
   }
   revalidatePath(`/patients/${patientId}`)
   return { success: true }
-}
+}    

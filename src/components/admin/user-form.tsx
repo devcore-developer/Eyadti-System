@@ -1,5 +1,16 @@
 "use client"
 
+// src/components/admin/user-form.tsx
+// Task 3 Part 2 — role-driven account form:
+//   DOCTOR        → unchanged (doctor fields incl. specialty/degree/image)
+//   RECEPTIONIST  → no specialization, no doctor profile image, no degree;
+//                   shows the Receptionist Permissions section (spec §7/§12)
+//   ADMIN         → unchanged workflow + optional "This administrator is also
+//                   a doctor" checkbox that reveals the doctor fields (spec §27);
+//                   when unchecked, no doctor capability is created (spec §7)
+// Server-side stripping in src/actions/admin.ts mirrors every rule here, so
+// stale client values can never create a doctor-like Receptionist account.
+
 import { useTransition, useState, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { createUser, updateUser } from "@/actions/admin"
@@ -7,6 +18,8 @@ import type { ActionResult } from "@/types"
 import { Role } from "@prisma/client"
 import { Building2, Check, Upload, Loader2, User } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { ReceptionistPermissionsEditor } from "@/components/admin/receptionist-permissions-editor"
+import type { EditorMode } from "@/lib/permissions/receptionist-state"
 
 type Branch = { id: string; name: string; code: string }
 
@@ -18,6 +31,7 @@ type UserData = {
   image?: string | null
   specialty?: string | null
   degree?: string | null
+  isDoctor?: boolean | null
 }
 
 type Props = {
@@ -25,29 +39,49 @@ type Props = {
   branches?: Branch[]
   userBranchIds?: string[]
   readOnlyRole?: boolean
+  /** clinic feature map — bounds which permission modules can be granted (spec §12) */
+  clinicFeatures?: Record<string, boolean>
 }
 
-export function UserForm({ user, branches = [], userBranchIds = [], readOnlyRole = false }: Props) {
+const emptyPermissionsPayload = { mode: "LEGACY" as EditorMode, grantedKeys: [] as string[] }
+
+export function UserForm({ user, branches = [], userBranchIds = [], readOnlyRole = false, clinicFeatures = {} }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
   const [selectedBranches, setSelectedBranches] = useState<string[]>(userBranchIds)
   const [currentRole, setCurrentRole] = useState<Role>(user?.role ?? Role.RECEPTIONIST)
-  
+
   // Profile Image Upload State
   const [imageUrl, setImageUrl] = useState(user?.image || "")
   const [isUploading, setIsUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
+  // ── Task 3 Part 2 ──
   const isEdit = !!user?.id
   const isAdmin = currentRole === Role.ADMIN
+  const isDoctorRole = currentRole === Role.DOCTOR
+  const isReceptionist = currentRole === Role.RECEPTIONIST
+  const [adminIsAlsoDoctor, setAdminIsAlsoDoctor] = useState<boolean>(user?.isDoctor ?? false)
+  // shows doctor fields for ADMIN while the checkbox is on
+  const showDoctorFields = isDoctorRole || (isAdmin && adminIsAlsoDoctor)
+  const [permissionsPayload, setPermissionsPayload] =
+    useState<{ mode: EditorMode; grantedKeys: string[] }>(emptyPermissionsPayload)
 
   useEffect(() => {
     if (isAdmin) {
       setSelectedBranches(branches.map(b => b.id))
     }
   }, [isAdmin, branches])
+
+  // Task 3 Part 2 (spec §27): switching roles must not leak stale values.
+  useEffect(() => {
+    if (isReceptionist) {
+      setImageUrl("")
+      setAdminIsAlsoDoctor(false)
+    }
+  }, [isReceptionist])
 
   function handleResult(result: ActionResult) {
     if (!result.success) {
@@ -110,6 +144,19 @@ export function UserForm({ user, branches = [], userBranchIds = [], readOnlyRole
     
     // Append image URL
     formData.set("image", imageUrl)
+    
+    // ── Task 3 Part 2 ──
+    formData.set("isDoctor", isAdmin && adminIsAlsoDoctor ? "true" : "false")
+    if (isReceptionist) {
+      // Doctor-specific fields are never submitted for receptionists.
+      formData.set("image", "")
+      formData.set("specialty", "")
+      formData.set("degree", "")
+      formData.set("isDoctor", "false")
+      formData.set("permissions", JSON.stringify(permissionsPayload))
+    } else {
+      formData.delete("permissions")
+    }
     
     formData.delete('branchIds')
     selectedBranches.forEach(id => formData.append('branchIds', id))
@@ -218,85 +265,138 @@ export function UserForm({ user, branches = [], userBranchIds = [], readOnlyRole
         </div>
       </div>
 
+      {/* ── Task 3 Part 2: ADMIN + DOCTOR capability (spec §27) ── */}
+      {isAdmin && (
+        <div className="rounded-md border border-gray-200 bg-gray-50 p-4">
+          <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+            <input
+              type="checkbox"
+              checked={adminIsAlsoDoctor}
+              disabled={readOnlyRole}
+              onChange={(e) => setAdminIsAlsoDoctor(e.target.checked)}
+              className="h-4 w-4 rounded border-gray-300"
+            />
+            This administrator is also a doctor
+          </label>
+          <p className="mt-1 text-xs text-gray-500">
+            When enabled, doctor profile fields appear and the account keeps all administrator permissions
+            while being selectable as a responsible doctor.
+          </p>
+        </div>
+      )}
+
       {/* Profile Details Section */}
       <div className="border-t border-gray-200 pt-5">
-        <h3 className="text-sm font-medium text-gray-900 mb-3">Profile Details</h3>
+        <h3 className="text-sm font-medium text-gray-900 mb-3">
+          Profile Details
+          {isReceptionist && (
+            <span className="ms-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">
+              receptionist account
+            </span>
+          )}
+        </h3>
         
-        {/* Profile Image Upload */}
-        <div className="mb-5">
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Profile Image
-          </label>
-          <input type="hidden" name="image" value={imageUrl} />
-          <div className="flex items-center gap-4">
-            <div className="relative h-20 w-20 rounded-full border-2 border-dashed border-gray-300 overflow-hidden bg-gray-50 flex items-center justify-center shrink-0">
-              {imageUrl ? (
-                <img src={imageUrl} alt="Profile" className="w-full h-full object-cover" />
-              ) : (
-                <User className="h-8 w-8 text-gray-300" />
-              )}
-            </div>
-            <div className="flex flex-col gap-2">
-              <input
-                type="file"
-                ref={fileInputRef}
-                className="hidden"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleImageUpload}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
-                className="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 flex items-center gap-2 w-fit"
-              >
-                {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                {imageUrl ? "Change Image" : "Upload Image"}
-              </button>
-              {imageUrl && (
+        {/* Profile Image Upload — hidden for RECEPTIONIST (spec §7) */}
+        {showDoctorFields || isAdmin ? (
+          <div className="mb-5">
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Profile Image
+            </label>
+            <input type="hidden" name="image" value={imageUrl} />
+            <div className="flex items-center gap-4">
+              <div className="relative h-20 w-20 rounded-full border-2 border-dashed border-gray-300 overflow-hidden bg-gray-50 flex items-center justify-center shrink-0">
+                {imageUrl ? (
+                  <img src={imageUrl} alt="Profile" className="w-full h-full object-cover" />
+                ) : (
+                  <User className="h-8 w-8 text-gray-300" />
+                )}
+              </div>
+              <div className="flex flex-col gap-2">
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  className="hidden"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleImageUpload}
+                />
                 <button
                   type="button"
-                  onClick={() => setImageUrl("")}
-                  className="text-xs text-red-600 hover:underline w-fit"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploading}
+                  className="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 flex items-center gap-2 w-fit"
                 >
-                  Remove image
+                  {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  {imageUrl ? "Change Image" : "Upload Image"}
                 </button>
-              )}
-              <p className="text-[10px] text-gray-500">JPG, PNG, WebP. Max 2MB.</p>
+                {imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setImageUrl("")}
+                    className="text-xs text-red-600 hover:underline w-fit"
+                  >
+                    Remove image
+                  </button>
+                )}
+                <p className="text-[10px] text-gray-500">JPG, PNG, WebP. Max 2MB.</p>
+              </div>
             </div>
           </div>
-        </div>
+        ) : null}
 
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <div>
-            <label htmlFor="specialty" className="block text-sm font-medium text-gray-700">
-              Specialty
-            </label>
-            <input
-              id="specialty"
-              name="specialty"
-              type="text"
-              defaultValue={user?.specialty ?? ""}
-              placeholder="e.g. Cardiology, Dentistry"
-              className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            />
-          </div>
+        {/* Specialty & Degree — doctor fields only (hidden for RECEPTIONIST, spec §7) */}
+        {showDoctorFields && (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="specialty" className="block text-sm font-medium text-gray-700">
+                Specialty
+              </label>
+              <input
+                id="specialty"
+                name="specialty"
+                type="text"
+                defaultValue={user?.specialty ?? ""}
+                placeholder="e.g. Cardiology, Dentistry"
+                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
 
-          <div>
-            <label htmlFor="degree" className="block text-sm font-medium text-gray-700">
-              Academic Degree
-            </label>
-            <input
-              id="degree"
-              name="degree"
-              type="text"
-              defaultValue={user?.degree ?? ""}
-              placeholder="e.g. MBBS, MD, PhD"
-              className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            />
+            <div>
+              <label htmlFor="degree" className="block text-sm font-medium text-gray-700">
+                Academic Degree
+              </label>
+              <input
+                id="degree"
+                name="degree"
+                type="text"
+                defaultValue={user?.degree ?? ""}
+                placeholder="e.g. MBBS, MD, PhD"
+                className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
+
+      {/* ── Task 3 Part 3: Receptionist Permissions (creation-time, spec §12) ── */}
+      {isReceptionist && !readOnlyRole && (
+        <div className="border-t border-gray-200 pt-5">
+          <h3 className="text-sm font-medium text-gray-900 mb-1">Receptionist Permissions</h3>
+          <p className="text-xs text-muted-foreground mb-3">
+            Choose exactly which features and operations this receptionist account can access.
+            You can change this later from Staff Management → Edit → Manage Permissions.
+          </p>
+          <input type="hidden" name="permissions" value={JSON.stringify(permissionsPayload)} />
+          <ReceptionistPermissionsEditor
+            mode="create"
+            compact
+            targetUser={{ id: user?.id ?? "new", name: user?.name ?? "", email: user?.email ?? "" }}
+            initialMode="LEGACY"
+            initialGrantedKeys={[]}
+            clinicFeatures={clinicFeatures}
+            onStateChange={(payload) => setPermissionsPayload(payload)}
+          />
+        </div>
+      )}
 
       {/* Branch Access */}
       <div>

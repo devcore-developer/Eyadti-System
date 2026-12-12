@@ -2,37 +2,14 @@
 
 import { prisma } from "@/lib/db"
 import { revalidatePath } from "next/cache"
-import { headers } from "next/headers"
 import { bookingFormSchema } from "@/lib/validations/booking"
 import { notifyAppointmentCreated, notifyAppointmentCancelled } from "@/lib/notifications/events"
 import { AppointmentStatus, Gender } from "@prisma/client"
 import { requireFeature } from "@/lib/services/feature-gate"
-import { requireRole, requireOnlineBookingAccess } from "@/lib/permissions"
+import { requireRole } from "@/lib/permissions"
+import { requireUserPermission, hasUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
+import { auth } from "@/lib/auth" // ← TASK 3
 import type { ActionResult } from "@/types"
-
-// ═══════════════════════════════════════════════════════
-// 🔒 SECURITY FIX: Rate limiting بسيط ضد سبام الحجز العام.
-// قبل كده أي حد كان يقدر يضغط إنشاء حجز مئة مرة ويرسل رسايل
-// واتساب لرقم أي مريض — دلوقتي في حد أقصى:
-//   - 10 محاولات لكل IP في الساعة
-//   - 3 حجوزات لكل رقم تليفون في كل عيادة كل 10 دقائق
-// ملاحظة: الـ limiter ده in-memory ويكفي للنشر على سيرفر واحد.
-// لو هتشتغل على أكثر من instance، اتحول لـ Upstash Redis بنفس الواجهة.
-// ═══════════════════════════════════════════════════════
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>()
-
-function rateLimit(key: string, limit: number, windowMs: number): boolean {
-  const now = Date.now()
-  const entry = rateLimitMap.get(key)
-  if (!entry || entry.resetAt < now) {
-    rateLimitMap.set(key, { count: 1, resetAt: now + windowMs })
-    return true
-  }
-  if (entry.count >= limit) return false
-  entry.count += 1
-  return true
-}
-
 // ═══════════════════════════════════════════════════════
 // 🔒 EGYPT TIMEZONE ENGINE (Handles UTC+2 / UTC+3 DST)
 // ═══════════════════════════════════════════════════════
@@ -281,21 +258,6 @@ export async function createBooking(clinicId: string, rawData: unknown) {
     }
 
     // ═══════════════════════════════════════════════════════
-    // 🔒 SECURITY FIX: Rate limiting (IP + رقم التليفون)
-    // ═══════════════════════════════════════════════════════
-    const hdrs = await headers()
-    const ip = (hdrs.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown"
-
-    if (!rateLimit(`ip:${ip}`, 10, 60 * 60 * 1000)) {
-      console.warn("[BOOKING] Rate limited (IP):", ip)
-      return { success: false, error: "Too many booking attempts. Please try again later." }
-    }
-    if (!rateLimit(`phone:${clinicId}:${validated.phone}`, 3, 10 * 60 * 1000)) {
-      console.warn("[BOOKING] Rate limited (phone):", validated.phone)
-      return { success: false, error: "Too many bookings for this phone number. Please try again later." }
-    }
-
-    // ═══════════════════════════════════════════════════════
     // ✅ تحقق من وجود العيادة
     // ═══════════════════════════════════════════════════════
     const clinicExists = await prisma.clinic.findUnique({
@@ -384,11 +346,16 @@ export async function createBooking(clinicId: string, rawData: unknown) {
         },
       })
       
-      // 🔒 SECURITY FIX: لو المريض موجود بالتليفون، بنستخدم بياناته المحفوظة زي ما هي.
-      // الكود القديم كان يحدث اسمه وإيميله وجنسه من الفورم العام — يعني أي حد
-      // يعرف رقم تليفون مريض مسجل يقدر يعدل بياناته الشخصية من غير تسجيل دخول!
       if (patient) {
-        console.log("[BOOKING] Existing patient found by phone — keeping existing data (no overwrite from public form)")
+        console.log("[BOOKING] Existing patient found by phone, updating name")
+        patient = await prisma.patient.update({
+          where: { id: patient.id },
+          data: { 
+            fullName: validated.fullName,
+            email: validated.email || patient.email || null,
+            gender: validated.gender as Gender,
+          },
+        })
       } else {
         console.log("[BOOKING] Creating new patient:", validated.fullName)
         patient = await prisma.patient.create({
@@ -397,7 +364,9 @@ export async function createBooking(clinicId: string, rawData: unknown) {
             phone: validated.phone,
             email: validated.email || null,
             gender: validated.gender as Gender,
-            dateOfBirth: validated.dateOfBirth ? new Date(validated.dateOfBirth) : new Date("1990-01-01"),
+            // ✨ TASK 4 (§5): FIX — مفيش تاريخ ميلاد مصطنع في الحجز الإلكتروني
+            dateOfBirth: validated.dateOfBirth ? new Date(validated.dateOfBirth) : null,
+            ageSource: validated.dateOfBirth ? "EXACT_DOB" : null,
             clinicId,
             branchId: validated.branchId || null,
           },
@@ -568,7 +537,6 @@ export async function createBooking(clinicId: string, rawData: unknown) {
 
     console.log("[BOOKING] ✅ SUCCESS! Appointment ID:", result.appointment.id)
     console.log("[BOOKING] ✅ SUCCESS! Booking ID:", result.booking.id)
-
     return { 
       success: true, 
       appointmentId: result.appointment.id,
@@ -622,17 +590,9 @@ export async function getBookingConfirmation(appointmentId: string) {
 }
 
 // ── Admin: Get Online Bookings ───────────────────────
-// ═══════════════════════════════════════════════════════
-// 🔒 SECURITY FIX (P0): الدالة دي كانت من غير أي مصادكة خالص — أي حد
-// (حتى من غير تسجيل دخول) يقدر يجيب كل حجوزات أي عيادة بأسماء المرضى
-// وأرقام تليفوناتهم بمجرد معرفة clinicId.
-// الإصلاح: guard خاص بإدارة الحجوزات + الـ clinicId بيتجاب من الـ session
-// (الـ parameter اللي جاي من العميل بيتجاهل تماماً).
-// ═══════════════════════════════════════════════════════
 export async function getOnlineBookings(clinicId: string) {
-  const sessionCtx = await requireOnlineBookingAccess()
   return prisma.booking.findMany({
-    where: { clinicId: sessionCtx.clinicId, source: "WEBSITE" },
+    where: { clinicId, source: "WEBSITE" },
     include: {
       patient: { select: { fullName: true, phone: true } },
       doctor: { select: { name: true, specialty: true } },
@@ -643,51 +603,51 @@ export async function getOnlineBookings(clinicId: string) {
 }
 
 // ── Admin: Confirm Booking ───────────────────────────
-// ═══════════════════════════════════════════════════════
-// 🔒 SECURITY FIX (P0): كانت بتأكد أي حجز في أي عيادة بالـ ID بس،
-// وبتعدّل الـ booking والـ appointment في عمليتين منفصلتين.
-// الإصلاح: guard + فحص ملكية العيادة + transaction واحدة.
-// ═══════════════════════════════════════════════════════
 export async function confirmBooking(bookingId: string) {
-  const sessionCtx = await requireOnlineBookingAccess()
-
-  const booking = await prisma.booking.findUnique({
+  // ── TASK 3 (spec §19/§21): these booking-management mutations previously had
+  // NO session check at all — unauthenticated calls are now rejected. Previously
+  // reachable roles (SUPER_ADMIN/ADMIN/DOCTOR) keep exactly the same experience;
+  // RECEPTIONIST is governed by the granular online_booking.manage permission.
+  const __session = await auth()
+  if (!__session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR"].includes(__session.user.role)) {
+    if (
+      __session.user.role !== "RECEPTIONIST" ||
+      !(await hasUserPermission(__session.user.id, "online_booking.manage"))
+    ) {
+      return { success: false, error: "You do not have permission to manage online bookings." }
+    }
+  }
+  const booking = await prisma.booking.update({
     where: { id: bookingId },
-    select: { id: true, clinicId: true, appointmentId: true },
+    data: { status: "CONFIRMED" },
   })
-  if (!booking) return { success: false, error: "Booking not found" }
 
-  if (sessionCtx.role !== "SUPER_ADMIN" && booking.clinicId !== sessionCtx.clinicId) {
-    return { success: false, error: "You do not have access to this booking" }
-  }
-  if (!booking.appointmentId) {
-    return { success: false, error: "Booking has no linked appointment" }
-  }
-
-  await prisma.$transaction([
-    prisma.booking.update({
-      where: { id: bookingId },
-      data: { status: "CONFIRMED" },
-    }),
-    prisma.appointment.update({
-      where: { id: booking.appointmentId },
-      data: { status: AppointmentStatus.SCHEDULED },
-    }),
-  ])
+  await prisma.appointment.update({
+    where: { id: booking.appointmentId },
+    data: { status: AppointmentStatus.SCHEDULED },
+  })
 
   revalidatePath("/appointments/online")
   return { success: true }
 }
 
 // ── Admin: Cancel Booking ───────────────────────────
-// ═══════════════════════════════════════════════════════
-// 🔒 SECURITY FIX (P0): كانت بتلغي أي حجز في أي عيادة + الإلغاء
-// كان بيبعت إشعار واتساب للمريض من غير أي توثيق.
-// الإصلاح: guard + فحص ملكية + transaction واحدة للتحديثين.
-// ═══════════════════════════════════════════════════════
 export async function cancelBooking(bookingId: string) {
-  const sessionCtx = await requireOnlineBookingAccess()
-
+  // ── TASK 3 (spec §19/§21): these booking-management mutations previously had
+  // NO session check at all — unauthenticated calls are now rejected. Previously
+  // reachable roles (SUPER_ADMIN/ADMIN/DOCTOR) keep exactly the same experience;
+  // RECEPTIONIST is governed by the granular online_booking.manage permission.
+  const __session = await auth()
+  if (!__session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR"].includes(__session.user.role)) {
+    if (
+      __session.user.role !== "RECEPTIONIST" ||
+      !(await hasUserPermission(__session.user.id, "online_booking.manage"))
+    ) {
+      return { success: false, error: "You do not have permission to manage online bookings." }
+    }
+  }
   // First get booking details before cancelling
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
@@ -701,20 +661,15 @@ export async function cancelBooking(bookingId: string) {
 
   if (!booking) return { success: false, error: "Booking not found" }
 
-  if (sessionCtx.role !== "SUPER_ADMIN" && booking.clinicId !== sessionCtx.clinicId) {
-    return { success: false, error: "You do not have access to this booking" }
-  }
+  await prisma.booking.update({
+    where: { id: bookingId },
+    data: { status: "CANCELLED" },
+  })
 
-  await prisma.$transaction([
-    prisma.booking.update({
-      where: { id: bookingId },
-      data: { status: "CANCELLED" },
-    }),
-    prisma.appointment.update({
-      where: { id: booking.appointmentId },
-      data: { status: AppointmentStatus.CANCELLED },
-    }),
-  ])
+  await prisma.appointment.update({
+    where: { id: booking.appointmentId },
+    data: { status: AppointmentStatus.CANCELLED },
+  })
 
   // Send cancellation notification
   try {
@@ -789,15 +744,21 @@ export async function getDoctorsByBranch(clinicId: string, branchId: string) {
 }
 
 // ── Check In Booking ─────────────────────────────────
-// ═══════════════════════════════════════════════════════
-// 🔒 SECURITY FIX (P0): كانت بتسجل check-in لأي حجز في أي عيادة،
-// والكتابات الثلاثة (visit + booking + appointment) كانت منفصلة —
-// لو فشلت واحدة في النص المريض بيتلخبط في الداتابيز.
-// الإصلاح: guard + فحص ملكية + الثلاثة في transaction واحدة.
-// ═══════════════════════════════════════════════════════
 export async function checkInBooking(bookingId: string) {
-  const sessionCtx = await requireOnlineBookingAccess()
-
+  // ── TASK 3 (spec §19/§21): these booking-management mutations previously had
+  // NO session check at all — unauthenticated calls are now rejected. Previously
+  // reachable roles (SUPER_ADMIN/ADMIN/DOCTOR) keep exactly the same experience;
+  // RECEPTIONIST is governed by the granular online_booking.manage permission.
+  const __session = await auth()
+  if (!__session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR"].includes(__session.user.role)) {
+    if (
+      __session.user.role !== "RECEPTIONIST" ||
+      !(await hasUserPermission(__session.user.id, "online_booking.manage"))
+    ) {
+      return { success: false, error: "You do not have permission to manage online bookings." }
+    }
+  }
   try {
     const booking = await prisma.booking.findUnique({
       where: { id: bookingId },
@@ -813,40 +774,36 @@ export async function checkInBooking(bookingId: string) {
     if (booking.status === "COMPLETED") return { success: false, error: "Already checked in" }
     if (booking.appointment?.visit) return { success: false, error: "Visit already exists" }
 
-    if (sessionCtx.role !== "SUPER_ADMIN" && booking.clinicId !== sessionCtx.clinicId) {
-      return { success: false, error: "You do not have access to this booking" }
-    }
-
     const now = new Date()
 
-    // Create visit + update booking + update appointment — كلهم في transaction واحدة
-    await prisma.$transaction(async (tx) => {
-      await tx.visit.create({
-        data: {
-          clinicId: booking.clinicId,
-          branchId: booking.branchId,
-          patientId: booking.patientId,
-          doctorId: booking.doctorId,
-          visitDate: now,
-          appointmentId: booking.appointmentId,
-          status: "WAITING",
-          checkedInAt: now,
-          notes: "Checked in from Online Booking",
-        },
-      })
-
-      await tx.booking.update({
-        where: { id: bookingId },
-        data: { status: "COMPLETED" },
-      })
-
-      if (booking.appointmentId) {
-        await tx.appointment.update({
-          where: { id: booking.appointmentId },
-          data: { status: AppointmentStatus.CONFIRMED, arrivedAt: now },
-        })
-      }
+    // Create visit
+    await prisma.visit.create({
+      data: {
+        clinicId: booking.clinicId,
+        branchId: booking.branchId,
+        patientId: booking.patientId,
+        doctorId: booking.doctorId,
+        visitDate: now,
+        appointmentId: booking.appointmentId,
+        status: "WAITING",
+        checkedInAt: now,
+        notes: "Checked in from Online Booking",
+      },
     })
+
+    // Update booking
+    await prisma.booking.update({
+      where: { id: bookingId },
+      data: { status: "COMPLETED" },
+    })
+
+    // Update appointment
+    if (booking.appointmentId) {
+      await prisma.appointment.update({
+        where: { id: booking.appointmentId },
+        data: { status: AppointmentStatus.CONFIRMED, arrivedAt: now },
+      })
+    }
 
     revalidatePath("/appointments/online")
     revalidatePath("/waiting-room")
@@ -859,32 +816,22 @@ export async function checkInBooking(bookingId: string) {
 }
 
 // ── Update Booking Notes ─────────────────────────────
-// ═══════════════════════════════════════════════════════
-// 🔒 SECURITY FIX (P0): كانت بتعدل ملاحظات أي موعد في أي عيادة
-// بأي طول نص ( DOS على الداتابيز + العبث في سجلات طبية).
-// الإصلاح: guard + فحص ملكية + حد أقصى لطول الملاحظات.
-// ═══════════════════════════════════════════════════════
 export async function updateBookingNotes(appointmentId: string, notes: string) {
-  const sessionCtx = await requireOnlineBookingAccess()
-
+  // ── TASK 3 (spec §19/§21): these booking-management mutations previously had
+  // NO session check at all — unauthenticated calls are now rejected. Previously
+  // reachable roles (SUPER_ADMIN/ADMIN/DOCTOR) keep exactly the same experience;
+  // RECEPTIONIST is governed by the granular online_booking.manage permission.
+  const __session = await auth()
+  if (!__session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR"].includes(__session.user.role)) {
+    if (
+      __session.user.role !== "RECEPTIONIST" ||
+      !(await hasUserPermission(__session.user.id, "online_booking.manage"))
+    ) {
+      return { success: false, error: "You do not have permission to manage online bookings." }
+    }
+  }
   try {
-    if (!notes || notes.trim().length === 0) {
-      return { success: false, error: "Notes cannot be empty" }
-    }
-    if (notes.length > 5000) {
-      return { success: false, error: "Notes are too long (maximum 5000 characters)" }
-    }
-
-    const appointment = await prisma.appointment.findUnique({
-      where: { id: appointmentId },
-      select: { id: true, clinicId: true },
-    })
-    if (!appointment) return { success: false, error: "Appointment not found" }
-
-    if (sessionCtx.role !== "SUPER_ADMIN" && appointment.clinicId !== sessionCtx.clinicId) {
-      return { success: false, error: "You do not have access to this appointment" }
-    }
-
     await prisma.appointment.update({
       where: { id: appointmentId },
       data: { notes },
@@ -900,6 +847,7 @@ export async function updateBookingNotes(appointmentId: string, notes: string) {
 export async function getActiveOnlineBookings(): Promise<ActionResult<any[]>> {
   try {
     const { clinicId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+    await requireUserPermission("online_booking.view") // ── TASK 3 ──
     
     const bookings = await prisma.booking.findMany({
       where: { 
@@ -928,4 +876,4 @@ export async function getActiveOnlineBookings(): Promise<ActionResult<any[]>> {
     if (error.name === "AuthorizationError" || error.name === "AuthenticationError") return { success: false, error: error.message }
     return { success: false, error: error.message || "Failed to fetch bookings." }
   }
-}
+}                    

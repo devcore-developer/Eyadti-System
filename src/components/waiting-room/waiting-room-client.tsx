@@ -4,7 +4,8 @@ import { useState } from "react"
 import { VisitStatus } from "@prisma/client"
 import { updateVisitStatus } from "@/actions/unified-appointment"
 import { useRouter } from "next/navigation"
-import { User, Clock, Play, CheckCircle2, CreditCard } from "lucide-react"
+import { User, Clock, Play, CheckCircle2, CreditCard, Loader2 } from "lucide-react"
+import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import type { PaymentStatusInfo } from "@/lib/actions/payment-workflow"
 import { WaitingTimer } from "./waiting-timer"
@@ -44,11 +45,27 @@ const visitStatusConfig: Record<string, { label: string; color: string; nextStat
 
 export function WaitingRoomClient({ visits }: Props) {
   const router = useRouter()
+  // ── TASK 5 (§14): per-visit busy flag prevents duplicate submissions ──
+  const [busyId, setBusyId] = useState<string | null>(null)
 
-  const handleStatusChange = async (visitId: string, newStatus: VisitStatus) => {
-    const result = await updateVisitStatus(visitId, newStatus)
-    if (result.success) {
-      router.refresh()
+  const handleStatusChange = async (visitId: string, newStatus: VisitStatus, patientName?: string) => {
+    if (busyId) return
+    setBusyId(visitId)
+    try {
+      const result = await updateVisitStatus(visitId, newStatus)
+      if (result.success) {
+        toast.success(
+          newStatus === VisitStatus.WITH_DOCTOR && patientName
+            ? `${patientName} has been called`
+            : "Queue updated"
+        )
+        router.refresh()
+      } else {
+        // ── TASK 5 (§14): errors are surfaced, never swallowed ──
+        toast.error(result.error || "The operation failed — please try again.")
+      }
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -67,6 +84,9 @@ export function WaitingRoomClient({ visits }: Props) {
       {visits.map((visit) => {
         const config = visitStatusConfig[visit.status] || visitStatusConfig.WAITING
         const isEmergency = visit.priority === "URGENT"
+        const isBusy = busyId === visit.id
+        // TASK 5 (§32): waiting time counts from actual arrival; booked slot is context only
+        const arrivalTimer = visit.checkedInAt ? null : (visit.appointmentDateTime || visit.visitDate)
 
         return (
           <div
@@ -88,7 +108,7 @@ export function WaitingRoomClient({ visits }: Props) {
             <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 mb-3 bg-gray-50 dark:bg-gray-800 p-2 rounded-lg">
               <Clock className="h-4 w-4 text-gray-400" />
               <WaitingTimer
-                scheduledTime={visit.appointmentDateTime || visit.visitDate}
+                scheduledTime={arrivalTimer}
                 checkedInAt={visit.checkedInAt}
                 isEmergency={isEmergency}
               />
@@ -99,12 +119,18 @@ export function WaitingRoomClient({ visits }: Props) {
                   </span>
                 )}
                 {visit.waitingPosition != null && (
-                  <span className="font-bold text-blue-600 dark:text-blue-400 text-xs bg-blue-50 dark:bg-blue-950/30 px-2 py-0.5 rounded-md" title="Current position among waiting patients">
+                  <span className="font-bold text-blue-600 dark:text-blue-400 text-xs bg-blue-50 dark:bg-blue-950/30 px-2 py-0.5 rounded-md" title="Current position among waiting patients — by arrival order">
                     #{visit.waitingPosition}
                   </span>
                 )}
               </div>
             </div>
+
+            {visit.appointmentType === "SCHEDULED" && visit.appointmentDateTime && (
+              <div className="mb-3 text-[11px] text-gray-400 dark:text-gray-500">
+                Booked for {new Date(visit.appointmentDateTime).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })} — served in arrival order
+              </div>
+            )}
 
             {visit.paymentInfo && visit.paymentInfo.hasInvoice && (
               <div className="mb-3 text-xs text-gray-500 dark:text-gray-400">
@@ -115,10 +141,16 @@ export function WaitingRoomClient({ visits }: Props) {
             <div className="flex gap-2">
               {config.nextStatus && (
                 <button
-                  onClick={() => handleStatusChange(visit.id, config.nextStatus!)}
-                  className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors"
+                  onClick={() => handleStatusChange(visit.id, config.nextStatus!, visit.patientName)}
+                  disabled={isBusy}
+                  className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  <Play className="h-4 w-4" /> {config.nextLabel}
+                  {isBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  {isBusy ? "Calling..." : config.nextLabel}
                 </button>
               )}
 

@@ -11,6 +11,8 @@ import { randomUUID } from "crypto";
 import { auditLog } from "@/lib/services/audit";
 import { headers } from "next/headers";
 import type { ActionResult } from "@/types";
+// ── Task 3 Part 1: false "Something went wrong" flash fix ──
+import { isNextRedirectError } from "@/lib/auth/redirect-errors";
 
 const DEFAULT_TRIAL_DAYS = 7;
 
@@ -25,6 +27,14 @@ export async function loginAction(email: string, password: string): Promise<Acti
     });
     return { success: true };
   } catch (error) {
+    // ── Task 3 Part 1 ─────────────────────────────────────────────
+    // في Auth.js v5، الـ redirect بيتنفذ برمي خطأ تحكمي digest يبدأ بـ
+    // "NEXT_REDIRECT". لازم يتعدّي بره الـ Server Action عشان الملاحة تحصل،
+    // فإعادة رميه هنا مقصودة. فشل البيانات الحقيقي بيرجع كـ result عادي
+    // (AuthError → success:false) فالكلينت مش هيشوفه كـ exception أبدًا.
+    if (isNextRedirectError(error)) {
+      throw error; // ملاحة ناجحة جارية — لا تلمه
+    }
     if (error instanceof AuthError) {
       switch (error.type) {
         case "CredentialsSignin":
@@ -247,7 +257,7 @@ export async function redeemSubscriptionCode(clinicId: string, code: string): Pr
 
       if (!record.planId) throw new Error("CODE_NO_PLAN");
 
-      const subscription = await tx.subscription.findUnique({
+      const subscription = await prisma.subscription.findUnique({
         where: { clinicId },
       });
 

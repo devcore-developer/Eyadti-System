@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { redirect } from "next/navigation"
+import { requireReceptionistPagePermission } from "@/lib/permissions/user-permissions" // ── TASK 3 ──
 import { PatientVisitForm } from "@/components/reception/patient-visit-form"
 import { AttendancePanel } from "@/components/reception/attendance-panel"
 import { PaymentWorkflow } from "@prisma/client"
@@ -13,6 +14,7 @@ export default async function NewReceptionPage({
   const session = await auth()
   if (!session?.user) redirect("/login")
   if (!["SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST"].includes(session.user.role)) redirect("/dashboard")
+  await requireReceptionistPagePermission("waiting_room.manage") // ── TASK 3 (spec §21) ──
 
   const params = await searchParams
   const clinicId = session.user.clinicId

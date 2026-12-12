@@ -1,3 +1,4 @@
+// ══════════════════════════════════════════════════════════════════
 import { auth } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import { prisma } from "@/lib/db"
@@ -22,7 +23,7 @@ export default async function ClinicSettingsPage() {
   const clinicId = session.user.clinicId
   const isReadOnly = !["SUPER_ADMIN", "ADMIN"].includes(session.user.role)
 
-  const [settings, workingHours, doctors, branches, subscription] = await Promise.all([
+  const [settings, workingHours, doctors, branches, subscription, clinic] = await Promise.all([
     getClinicSettings(clinicId),
     getWorkingHours(clinicId),
     getClinicDoctors(clinicId),
@@ -32,6 +33,8 @@ export default async function ClinicSettingsPage() {
       orderBy: { name: "asc" },
     }),
     getSubscription(clinicId),
+    // ✨ FIX: اسم العيادة للمكوّن الجديد (Task 4) — ClinicLogoUpload بيقبل clinicName + initialLogoUrl
+    prisma.clinic.findUnique({ where: { id: clinicId }, select: { name: true } }),
   ])
 
   const canUseWhatsApp = subscription?.plan.whatsappEnabled ?? false
@@ -63,11 +66,11 @@ export default async function ClinicSettingsPage() {
       )}
 
       <div className="grid gap-6">
-        <ClinicLogoUpload clinicId={clinicId} logoUrl={settings?.logoUrl || null} isReadOnly={isReadOnly} />
-        
-        <ClinicSettingsForm 
-          clinicId={clinicId} 
-          settings={settings} 
+        <ClinicLogoUpload clinicName={clinic?.name ?? "Clinic"} initialLogoUrl={settings?.logoUrl || null} />
+
+        <ClinicSettingsForm
+          clinicId={clinicId}
+          settings={settings}
           isReadOnly={isReadOnly}
           canUseOnlineBooking={canUseOnlineBooking}
           canUseWhatsApp={canUseWhatsApp}

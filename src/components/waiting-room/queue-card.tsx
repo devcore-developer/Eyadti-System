@@ -4,7 +4,8 @@ import { useState } from "react"
 import { VisitStatus } from "@prisma/client"
 import { updateVisitStatus } from "@/actions/unified-appointment"
 import { useRouter } from "next/navigation"
-import { User, Play, CheckCircle2, CreditCard, Clock } from "lucide-react"
+import { User, Play, CheckCircle2, CreditCard, Clock, Loader2, CalendarDays } from "lucide-react"
+import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import type { PaymentStatusInfo } from "@/lib/actions/payment-workflow"
 import { WaitingTimer } from "./waiting-timer"
@@ -30,6 +31,8 @@ type Props = {
   paymentInfo: PaymentStatusInfo | null
   clinicId: string
   waitingPosition: number | null
+  /** TASK 5 (§32): the booked slot for scheduled appointments — informational only */
+  appointmentDateTime?: Date | string | null
 }
 
 function getStatusConfig(
@@ -184,15 +187,19 @@ export function QueueCard({
   paymentInfo,
   clinicId,
   waitingPosition,
+  appointmentDateTime,
 }: Props) {
   const router = useRouter()
   const isEmergency = priority === "URGENT"
   const config = getStatusConfig(status, workflow, showBillingAction, billingActionLabel, paymentInfo)
 
   const [showPayDialog, setShowPayDialog] = useState(false)
+  // ── TASK 5 (§14): loading state + duplicate-submission prevention ──
+  const [isCalling, setIsCalling] = useState(false)
 
   const handleStatusChange = async () => {
     if (!config.nextStatus) return
+    if (isCalling) return // prevent duplicate submissions
 
     if (config.actionType === "billing") {
       router.push(
@@ -206,9 +213,24 @@ export function QueueCard({
       return
     }
 
-    const result = await updateVisitStatus(id, config.nextStatus)
-    if (result.success) {
-      router.refresh()
+    setIsCalling(true)
+    try {
+      const result = await updateVisitStatus(id, config.nextStatus)
+      if (result.success) {
+        // ── TASK 5 (§14): visible success feedback — the queue itself refreshes ──
+        toast.success(
+          config.nextStatus === VisitStatus.WITH_DOCTOR
+            ? `${patientName} has been called`
+            : "Queue updated"
+        )
+        router.refresh()
+      } else {
+        // ── TASK 5 (§14): NEVER swallow errors silently (the Call Patient bug
+        // hid its Forbidden result here). Clear feedback on genuine failures ──
+        toast.error(result.error || "The operation failed — please try again.")
+      }
+    } finally {
+      setIsCalling(false)
     }
   }
 
@@ -238,6 +260,21 @@ export function QueueCard({
     return null
   })()
 
+  // ── TASK 5 (§32): the waiting clock counts from the ACTUAL ARRIVAL (server
+  // timestamp). The booked slot is displayed separately as information only and
+  // never drives the queue position or the waiting time. ──
+  const arrivalTimer = checkedInAt ? null : scheduledTime
+  const bookedSlot = (() => {
+    if (appointmentType !== "SCHEDULED" || !appointmentDateTime) return null
+    try {
+      const d = new Date(appointmentDateTime)
+      if (Number.isNaN(d.getTime())) return null
+      return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+    } catch {
+      return null
+    }
+  })()
+
   return (
     <div
       className={`bg-white dark:bg-[#223247] rounded-2xl border-2 p-5 shadow-sm transition-all ${
@@ -263,7 +300,7 @@ export function QueueCard({
       <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 mb-3 bg-gray-50 dark:bg-gray-800 p-2 rounded-lg">
         <Clock className="h-4 w-4 text-gray-400" />
         <WaitingTimer
-          scheduledTime={scheduledTime}
+          scheduledTime={arrivalTimer}
           checkedInAt={checkedInAt}
           isEmergency={isEmergency}
         />
@@ -274,12 +311,20 @@ export function QueueCard({
             </span>
           )}
           {waitingPosition != null && (
-            <span className="font-bold text-blue-600 dark:text-blue-400 text-xs bg-blue-50 dark:bg-blue-950/30 px-2 py-0.5 rounded-md" title="Current position among waiting patients">
+            <span className="font-bold text-blue-600 dark:text-blue-400 text-xs bg-blue-50 dark:bg-blue-950/30 px-2 py-0.5 rounded-md" title="Current position among waiting patients — by arrival order">
               #{waitingPosition}
             </span>
           )}
         </div>
       </div>
+
+      {/* TASK 5 (§32): booked slot shown as informational context only */}
+      {bookedSlot && (
+        <div className="mb-3 flex items-center gap-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+          <CalendarDays className="h-3 w-3" />
+          <span>Booked for {bookedSlot} — served in arrival order</span>
+        </div>
+      )}
 
       {paymentDisplay && (
         <div className="mb-3">{paymentDisplay}</div>
@@ -298,9 +343,15 @@ export function QueueCard({
           {config.actionType === "status" && (
             <button
               onClick={handleStatusChange}
-              className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors"
+              disabled={isCalling}
+              className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 text-white px-3 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <Play className="h-4 w-4" /> {config.nextLabel}
+              {isCalling ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Play className="h-4 w-4" />
+              )}
+              {isCalling ? "Calling..." : config.nextLabel}
             </button>
           )}
 

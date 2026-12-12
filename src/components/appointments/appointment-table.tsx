@@ -34,7 +34,7 @@ type AppointmentRow = {
     fullName: string
     phone?: string
     gender?: string
-    dateOfBirth?: Date
+    dateOfBirth?: Date | null
   }
   doctor: { id: string; name: string }
   visit?: { id: string; status: string; queueNumber?: number } | null

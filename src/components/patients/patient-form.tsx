@@ -1,201 +1,245 @@
 // components/patients/patient-form.tsx
+// ✨ TASK 2 (§7/§8) + TASK 4 (العمر المرن): نموذج المريض — نفس حقول Task 1
+// (fullName, phone, email, gender, address) + اختيار الطبيب المسؤول
+// (primaryDoctorId) + قسم العمر المرن AgeDobInput (عمر / سنة ميلاد / تاريخ كامل
+// — أي مصدر واحد كافي وبدون أي تواريخ ميلاد مصطنعة).
+//
+// قواعد السيرفر (التحقق الحقيقي — §20):
+//   - create → الطبيب المسؤول إجباري + requireEligibleDoctor سيرفر سايد
+//   - edit   → الطبيب المسؤول اختياري؛ الفاضي = يفضل القديم زي ما هو
+//   - العمر  → createPatient/updatePatient بيقرأوا ageMode وأخواتها من الفورم
+//              مباشرة (resolveFlexibleAge سيرفر سايد) — الفورم طبقة تجربة مستخدم بس.
+//
+// ملاحظة تكامل مهمة: AgeDobInput بيتمثل جوه <form> حقيقية عشان حقوله المخفية
+// (ageMode/ageYears/birthYear/dobYear/dobMonth/dobDay) تتبعت مع FormData تلقائيًا —
+// وباقي الحقول المتحكَّمة بيها name عشان تُقرأ من نفس الفورم، والطبيب المسؤول
+// بيتضاف يدويًا من الـ state (المكوّن متحكَّم ومالوش name).
+
 "use client"
 
-import { useTransition, useState } from "react"
+import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { createPatient, updatePatient } from "@/lib/actions/patients"
-import type { ActionResult } from "@/types"
+import { PrimaryDoctorSelect, type DoctorOption } from "./primary-doctor-select"
+import { AgeDobInput, type AgeDobDefaults } from "./age-dob-input" // ✨ TASK 4
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
-import { AutocompleteInput, type AutocompleteOption } from "@/components/ui/autocomplete-input"
-import { searchAllergies, searchSurgeries, searchMedicalHistory } from "@/lib/actions/medical-dictionary"
-import { toast } from "sonner"
-import { X } from "lucide-react"
-import { FormGrid, FormFullWidth } from "@/components/ui/form-grid"
-import { FormSection } from "@/components/ui/form-section"
+import { ArrowLeft, Loader2, Save, UserPlus } from "lucide-react"
 
-type PatientData = {
-  id?: string
+export type PatientFormDefaults = {
   fullName: string
   phone: string
-  email?: string | null
-  gender?: string | null
-  dateOfBirth?: Date | null
-  address?: string | null
-  allergies?: string[]
-  surgeries?: string[]
-  medicalHistory?: string[]
+  email: string
+  gender: string
+  dateOfBirth: string // yyyy-mm-dd — للتوافق مع الصفحات القديمة (العرض الفعلي بقى عبر AgeDobInput)
+  address: string
+  primaryDoctorId: string
 }
 
 type Props = {
-  patient?: PatientData
+  mode: "create" | "edit"
+  patientId?: string
+  doctors?: DoctorOption[]
+  defaults?: PatientFormDefaults
+  /** ✨ TASK 4 (§7): إرجاع قسم العمر المرن بنفس دقة التخزين في وضع التعديل */
+  ageDefaults?: AgeDobDefaults
 }
 
-function toDateString(date: Date | null | undefined): string {
-  if (!date) return ""
-  return new Date(date).toISOString().split("T")[0]
+const inputClass = "h-10 w-full rounded-xl border border-input bg-background px-3 text-sm shadow-sm transition-all focus:outline-none focus:border-[#6B9CFF] focus:shadow-[0_0_0_4px_rgba(107,156,255,0.12)]"
+
+const emptyDefaults: PatientFormDefaults = {
+  fullName: "", phone: "", email: "", gender: "", dateOfBirth: "", address: "", primaryDoctorId: "",
 }
 
-export function PatientForm({ patient }: Props) {
+export function PatientForm({ mode, patientId, doctors, defaults, ageDefaults }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
-  const [error, setError] = useState<string | null>(null)
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({})
+  const [values, setValues] = useState<PatientFormDefaults>(defaults ?? emptyDefaults)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [submitError, setSubmitError] = useState<string | null>(null)
 
-  const [allergies, setAllergies] = useState<string[]>(patient?.allergies || [])
-  const [surgeries, setSurgeries] = useState<string[]>(patient?.surgeries || [])
-  const [medicalHistory, setMedicalHistory] = useState<string[]>(patient?.medicalHistory || [])
-
-  const isEdit = !!patient?.id
-
-  function handleResult(result: ActionResult) {
-    if (!result.success) {
-      setError(result.error || "Something went wrong")
-      setFieldErrors(result.fieldErrors || {})
-      toast.error(result.error || "Something went wrong")
-    } else {
-      toast.success(isEdit ? "Patient updated successfully" : "Patient created successfully")
-      router.push("/patients")
-      router.refresh()
-    }
-  }
-
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setError(null)
-    setFieldErrors({})
-    const formData = new FormData(e.currentTarget)
-
-    formData.set("allergies", JSON.stringify(allergies.filter(a => a.trim())))
-    formData.set("surgeries", JSON.stringify(surgeries.filter(s => s.trim())))
-    formData.set("medicalHistory", JSON.stringify(medicalHistory.filter(m => m.trim())))
-
-    startTransition(async () => {
-      if (isEdit && patient?.id) {
-        const result = await updatePatient(patient.id, formData)
-        handleResult(result)
-      } else {
-        const result = await createPatient(formData)
-        handleResult(result)
-      }
+  function set(key: keyof PatientFormDefaults, v: string) {
+    setValues((prev) => ({ ...prev, [key]: v }))
+    setErrors((prev) => {
+      const next = { ...prev }
+      delete next[key]
+      return next
     })
   }
 
-  function fieldError(name: string): string | undefined {
-    return fieldErrors[name]?.[0]
+  // الفحص المحلي للحقول النصية فقط — قسم العمر المرن والتحقق الحقيقي على السيرفر
+  // (resolveFlexibleAge هيشتكى لو قيمة خارج النطاق، والسكيمة بتقبل "مفيش عمر").
+  function validate(): boolean {
+    const next: Record<string, string> = {}
+    if (values.fullName.trim().length < 2) next.fullName = "Patient name is required"
+    if (!values.phone.trim()) next.phone = "Phone is required"
+    if (!values.gender) next.gender = "Gender is required"
+    // §7: عند الإنشاء الطبيب المسؤول إجباري — وعند التعديل الفاضي يعني "من غير تغيير"
+    if (mode === "create" && !values.primaryDoctorId) next.primaryDoctorId = "A responsible doctor is required"
+    setErrors(next)
+    return Object.keys(next).length === 0
   }
 
-  function handleAddAllergy(option: AutocompleteOption) { if (!allergies.includes(option.label)) setAllergies([...allergies, option.label]) }
-  function handleAddCustomAllergy(value: string) { if (!allergies.includes(value)) setAllergies([...allergies, value]) }
-  function handleRemoveAllergy(item: string) { setAllergies(allergies.filter(a => a !== item)) }
+  function handleSubmit(formData: FormData) {
+    setSubmitError(null)
+    if (!validate()) return
 
-  function handleAddSurgery(option: AutocompleteOption) { if (!surgeries.includes(option.label)) setSurgeries([...surgeries, option.label]) }
-  function handleAddCustomSurgery(value: string) { if (!surgeries.includes(value)) setSurgeries([...surgeries, value]) }
-  function handleRemoveSurgery(item: string) { setSurgeries(surgeries.filter(s => s !== item)) }
+    startTransition(async () => {
+      // نفس مفاتيح FormData اللي createPatient/updatePatient بتقراها حرفيًا.
+      // الحقول النصية جاية من الفورم نفسها (عندها name)، وقسم العمر المرن
+      // بيتبعت تلقائيًا من حقول AgeDobInput المخفية. الطبيب المسؤول متحكَّم
+      // في الـ state فبيتضاف هنا بقيمة مضمونة واحدة.
+      const fd = new FormData()
+      fd.append("fullName", String(formData.get("fullName") || "").trim())
+      fd.append("phone", String(formData.get("phone") || "").trim())
+      fd.append("email", String(formData.get("email") || "").trim())
+      fd.append("gender", String(formData.get("gender") || ""))
+      fd.append("address", String(formData.get("address") || "").trim())
+      // ✨ TASK 4: مفاتيح العمر المرن — نمررها زي ما هي (السيرفر بيحللها)
+      for (const key of ["ageMode", "ageYears", "birthYear", "dobYear", "dobMonth", "dobDay"]) {
+        const v = formData.get(key)
+        if (v !== null && String(v) !== "") fd.append(key, String(v))
+      }
+      fd.append("primaryDoctorId", values.primaryDoctorId.trim())
 
-  function handleAddMedicalHistory(option: AutocompleteOption) { if (!medicalHistory.includes(option.label)) setMedicalHistory([...medicalHistory, option.label]) }
-  function handleAddCustomMedicalHistory(value: string) { if (!medicalHistory.includes(value)) setMedicalHistory([...medicalHistory, value]) }
-  function handleRemoveMedicalHistory(item: string) { setMedicalHistory(medicalHistory.filter(m => m !== item)) }
+      const result = mode === "create"
+        ? await createPatient(fd)
+        : await updatePatient(patientId || "", fd)
 
-  const premiumSelectClasses = "flex h-10 w-full rounded-xl border border-input bg-white/90 dark:bg-[#223247]/50 backdrop-blur-sm px-4 py-2 text-sm shadow-sm ring-offset-background transition-all focus:outline-none focus:border-[#6B9CFF] focus:shadow-[0_0_0_4px_rgba(107,156,255,0.12)] hover:border-muted-foreground/30 appearance-none cursor-pointer disabled:opacity-50"
+      if (!result.success) {
+        setSubmitError(result.error || "Something went wrong.")
+        if (result.fieldErrors) {
+          const mapped: Record<string, string> = {}
+          for (const [key, msgs] of Object.entries(result.fieldErrors)) {
+            if (msgs && msgs.length > 0) mapped[key] = msgs[0]
+          }
+          setErrors(mapped)
+        }
+        return
+      }
+
+      router.push("/patients")
+      router.refresh()
+    })
+  }
+
+  const fieldError = (key: string) => errors[key] ? (
+    <p className="text-xs text-red-600 mt-1">{errors[key]}</p>
+  ) : null
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-3xl space-y-8 pb-28 md:pb-0 animate-fade-in-up">
-      {error && (
-        <div className="rounded-xl bg-destructive/10 p-4 text-sm text-destructive border border-destructive/20 flex items-start gap-3 shadow-sm">
-          <span className="font-bold">Error:</span> {error}
-        </div>
-      )}
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        handleSubmit(new FormData(e.currentTarget))
+      }}
+    >
+      <div className="premium-card border-none p-6 space-y-6 animate-fade max-w-3xl">
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label className="text-sm font-medium text-foreground">Full Name *</label>
+            <input
+              name="fullName"
+              className={`${inputClass} mt-2`}
+              value={values.fullName}
+              onChange={(e) => set("fullName", e.target.value)}
+              placeholder="e.g. Mohamed Ali"
+            />
+            {fieldError("fullName")}
+          </div>
+          <div>
+            <label className="text-sm font-medium text-foreground">Phone *</label>
+            <input
+              name="phone"
+              className={`${inputClass} mt-2`}
+              value={values.phone}
+              onChange={(e) => set("phone", e.target.value)}
+              placeholder="+20 100 000 0000"
+            />
+            {fieldError("phone")}
+          </div>
+          <div>
+            <label className="text-sm font-medium text-foreground">Email</label>
+            <input
+              name="email"
+              type="email"
+              className={`${inputClass} mt-2`}
+              value={values.email}
+              onChange={(e) => set("email", e.target.value)}
+              placeholder="patient@email.com"
+            />
+            {fieldError("email")}
+          </div>
+          <div>
+            <label className="text-sm font-medium text-foreground">Gender *</label>
+            <select
+              name="gender"
+              className={`${inputClass} mt-2 appearance-none cursor-pointer`}
+              value={values.gender}
+              onChange={(e) => set("gender", e.target.value)}
+            >
+              <option value="">Select gender</option>
+              <option value="MALE">Male</option>
+              <option value="FEMALE">Female</option>
+              <option value="OTHER">Other</option>
+            </select>
+            {fieldError("gender")}
+          </div>
 
-      <FormSection title="Personal Information" description="Basic patient details and contact information." variant="patient">
-        <div className="space-y-2">
-          <Label htmlFor="fullName">Full Name <span className="text-destructive">*</span></Label>
-          <Input id="fullName" name="fullName" type="text" placeholder="John Doe" defaultValue={patient?.fullName ?? ""} required aria-invalid={!!fieldError("fullName")} />
-          {fieldError("fullName") && <p className="text-xs font-medium text-destructive mt-1">{fieldError("fullName")}</p>}
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="phone">Phone <span className="text-destructive">*</span></Label>
-          <Input id="phone" name="phone" type="tel" placeholder="01xxxxxxxxx" defaultValue={patient?.phone ?? ""} required aria-invalid={!!fieldError("phone")} />
-          {fieldError("phone") && <p className="text-xs font-medium text-destructive mt-1">{fieldError("phone")}</p>}
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="email">Email</Label>
-          <Input id="email" name="email" type="email" placeholder="john@example.com" defaultValue={patient?.email ?? ""} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="dateOfBirth">Date of Birth <span className="text-destructive">*</span></Label>
-          <Input id="dateOfBirth" name="dateOfBirth" type="date" defaultValue={toDateString(patient?.dateOfBirth)} required aria-invalid={!!fieldError("dateOfBirth")} />
-          {fieldError("dateOfBirth") && <p className="text-xs font-medium text-destructive mt-1">{fieldError("dateOfBirth")}</p>}
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="gender">Gender <span className="text-destructive">*</span></Label>
-          <select id="gender" name="gender" defaultValue={patient?.gender ?? ""} required className={premiumSelectClasses}>
-            <option value="" disabled>Select...</option>
-            <option value="MALE">Male</option>
-            <option value="FEMALE">Female</option>
-            <option value="OTHER">Other</option>
-          </select>
-        </div>
-        <FormFullWidth className="space-y-2">
-          <Label htmlFor="address">Address</Label>
-          <Textarea id="address" name="address" rows={3} placeholder="123 Main St, City, Country" defaultValue={patient?.address ?? ""} />
-        </FormFullWidth>
-      </FormSection>
+          {/* ✨ TASK 4 (§7): قسم العمر المرن — عمر / سنة ميلاد / تاريخ كامل.
+              أي مصدر واحد كافي، ومفيش أي تواريخ مصطنعة. بيتمثل جوه الفورم
+              فحقوله المخفية بتتبعت مع FormData تلقائيًا. */}
+          <div className="md:col-span-2">
+            <AgeDobInput defaults={ageDefaults} />
+          </div>
 
-      <FormSection title="Medical History" description="Allergies, past surgeries, and chronic conditions." variant="medical">
-        <FormFullWidth className="space-y-3">
-          <Label>Allergies</Label>
-          <AutocompleteInput searchFn={searchAllergies} onSelect={handleAddAllergy} onCustomAdd={handleAddCustomAllergy} placeholder="Search allergies (e.g., Penicillin)..." allowCustom />
-          {allergies.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-1">
-              {allergies.map((allergy) => (
-                <span key={allergy} className="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 border border-destructive/20 px-3 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20">
-                  {allergy}
-                  <button type="button" onClick={() => handleRemoveAllergy(allergy)} className="rounded-full hover:bg-destructive/30 p-0.5 transition-colors"><X className="h-3 w-3" /></button>
-                </span>
-              ))}
-            </div>
-          )}
-        </FormFullWidth>
+          <div>
+            <label className="text-sm font-medium text-foreground">Address</label>
+            <input
+              name="address"
+              className={`${inputClass} mt-2`}
+              value={values.address}
+              onChange={(e) => set("address", e.target.value)}
+              placeholder="Street, district, city"
+            />
+            {fieldError("address")}
+          </div>
 
-        <FormFullWidth className="space-y-3">
-          <Label>Surgical History</Label>
-          <AutocompleteInput searchFn={searchSurgeries} onSelect={handleAddSurgery} onCustomAdd={handleAddCustomSurgery} placeholder="Search surgeries (e.g., Appendectomy)..." allowCustom />
-          {surgeries.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-1">
-              {surgeries.map((surgery) => (
-                <span key={surgery} className="inline-flex items-center gap-1.5 rounded-full bg-[#6B9CFF]/10 border border-[#6B9CFF]/20 px-3 py-1 text-xs font-medium text-[#6B9CFF] transition-colors hover:bg-[#6B9CFF]/20">
-                  {surgery}
-                  <button type="button" onClick={() => handleRemoveSurgery(surgery)} className="rounded-full hover:bg-[#6B9CFF]/30 p-0.5 transition-colors"><X className="h-3 w-3" /></button>
-                </span>
-              ))}
-            </div>
-          )}
-        </FormFullWidth>
+          {/* ✨ TASK 2: الطبيب المسؤول — create إجباري (§7) / edit اختياري (§8) */}
+          <div className="md:col-span-2">
+            <PrimaryDoctorSelect
+              value={values.primaryDoctorId}
+              onChange={(id) => set("primaryDoctorId", id)}
+              required={mode === "create"}
+              disabled={isPending}
+              doctors={doctors}
+              emptyLabel={mode === "edit" ? "No change (keep current doctor)" : "Select a doctor"}
+            />
+            {fieldError("primaryDoctorId")}
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              {mode === "create"
+                ? "The responsible doctor drives this patient's follow-ups and appears in doctor eligibility lists. You can change it later from the patient profile."
+                : "Leave empty to keep the current responsible doctor — assigning a new one re-activates future follow-ups for them."}
+            </p>
+          </div>
+        </div>
 
-        <FormFullWidth className="space-y-3">
-          <Label>Past Medical History</Label>
-          <AutocompleteInput searchFn={searchMedicalHistory} onSelect={handleAddMedicalHistory} onCustomAdd={handleAddCustomMedicalHistory} placeholder="Search chronic diseases, meds, symptoms..." allowCustom />
-          {medicalHistory.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-1">
-              {medicalHistory.map((item) => (
-                <span key={item} className="inline-flex items-center gap-1.5 rounded-full bg-purple-500/10 border border-purple-500/20 px-3 py-1 text-xs font-medium text-purple-600 dark:text-purple-400 transition-colors hover:bg-purple-500/20">
-                  {item}
-                  <button type="button" onClick={() => handleRemoveMedicalHistory(item)} className="rounded-full hover:bg-purple-500/30 p-0.5 transition-colors"><X className="h-3 w-3" /></button>
-                </span>
-              ))}
-            </div>
-          )}
-        </FormFullWidth>
-      </FormSection>
+        {submitError && (
+          <div className="p-3 rounded-xl bg-red-500/5 border border-red-500/20 text-sm text-red-600">{submitError}</div>
+        )}
 
-      <div className="sticky-form-footer bg-white/80 dark:bg-[#17212F]/80 border-t border-border p-4 -mx-4 sm:-mx-6 sm:px-6 -mb-4 sm:-mb-6 md:static md:bg-transparent md:border-0 md:p-0 flex items-center gap-3 rounded-b-[24px] md:rounded-none">
-        <Button type="submit" disabled={isPending} isLoading={isPending} className="flex-1 md:flex-none shadow-[0_4px_12px_rgba(107,156,255,0.20)] hover:-translate-y-0.5 hover:shadow-xl transition-all duration-200">
-          {isEdit ? "Update Patient" : "Create Patient"}
-        </Button>
-        <Button type="button" variant="outline" onClick={() => router.back()} className="flex-1 md:flex-none rounded-xl border-border bg-white dark:bg-[#223247]">Cancel</Button>
+        <div className="flex items-center justify-between pt-4 border-t border-border/50">
+          <Link href="/patients">
+            <Button type="button" variant="outline" className="rounded-xl gap-2" disabled={isPending}>
+              <ArrowLeft className="h-4 w-4" /> Back to Patients
+            </Button>
+          </Link>
+          <Button type="submit" disabled={isPending} className="rounded-xl gap-2 shadow-[0_4px_12px_rgba(107,156,255,0.20)]">
+            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === "create" ? <UserPlus className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+            {isPending ? "Saving…" : mode === "create" ? "Create Patient" : "Save Changes"}
+          </Button>
+        </div>
       </div>
     </form>
   )

@@ -44,6 +44,13 @@ enum Gender {
   OTHER
 }
 
+// ── Task 4: العمر المرن (Flexible Age) ───────────────
+enum AgeSource {
+  EXACT_DOB
+  BIRTH_YEAR
+  AGE_ONLY
+}
+
 enum AttachmentCategory {
   LAB_RESULT
   XRAY
@@ -203,6 +210,7 @@ model User {
   resetToken        String?
   resetTokenExpires DateTime?
   role              Role      @default(RECEPTIONIST)
+  isDoctor          Boolean   @default(false)
   allBranchAccess   Boolean   @default(false)
 
   appointmentDuration  Int @default(30)
@@ -211,33 +219,39 @@ model User {
   clinicId String
   clinic   Clinic @relation(fields: [clinicId], references: [id], onDelete: Restrict)
 
-  ownedClinics          Clinic[]              @relation("ClinicOwner")
-  managedBranches       Branch[]              @relation("BranchManager")
-  appointments          Appointment[]
-  visits                Visit[]
-  attachments           Attachment[]
-  prescriptions         Prescription[]
-  schedules             DoctorSchedule[]
-  notifications         Notification[]
-  branches              Branch[]
-  auditLogs             AuditLog[]
-  payments              Payment[]
-  notificationSettings  NotificationSettings?
-  doctorBookings        Booking[]             @relation("DoctorBookings")
-  userBranches          UserBranch[]
-  doctorBranches        DoctorBranch[]
-  doctorAttendances     DoctorAttendance[]
-  labOrdersOrderedBy    LabOrder[]            @relation("LabOrdersOrderedBy")
-  labSamplesCollectedBy LabSample[]           @relation("LabSamplesCollectedBy")
-  labSamplesReceivedBy  LabSample[]           @relation("LabSamplesReceivedBy")
-  labResultsEnteredBy   LabResult[]           @relation("LabResultsEnteredBy")
-  labResultsVerifiedBy  LabResult[]           @relation("LabResultsVerifiedBy")
-  labReportsReleasedBy  LabReport[]           @relation("LabReportsReleasedBy")
-  labReportsAmendedBy   LabReport[]           @relation("LabReportsAmendedBy")
+  ownedClinics            Clinic[]                @relation("ClinicOwner")
+  managedBranches         Branch[]                @relation("BranchManager")
+  appointments            Appointment[]
+  visits                  Visit[]
+  attachments             Attachment[]
+  prescriptions           Prescription[]
+  schedules               DoctorSchedule[]
+  notifications           Notification[]
+  branches                Branch[]
+  auditLogs               AuditLog[]
+  payments                Payment[]
+  primaryPatients         Patient[]               @relation("PatientPrimaryDoctor")
+  createdFeatureOverrides ClinicFeatureOverride[] @relation("ClinicFeatureOverrideCreator")
+  notificationSettings    NotificationSettings?
+  doctorBookings          Booking[]               @relation("DoctorBookings")
+  userBranches            UserBranch[]
+  doctorBranches          DoctorBranch[]
+  doctorAttendances       DoctorAttendance[]
+  labOrdersOrderedBy      LabOrder[]              @relation("LabOrdersOrderedBy")
+  labSamplesCollectedBy   LabSample[]             @relation("LabSamplesCollectedBy")
+  labSamplesReceivedBy    LabSample[]             @relation("LabSamplesReceivedBy")
+  labResultsEnteredBy     LabResult[]             @relation("LabResultsEnteredBy")
+  labResultsVerifiedBy    LabResult[]             @relation("LabResultsVerifiedBy")
+  labReportsReleasedBy    LabReport[]             @relation("LabReportsReleasedBy")
+  labReportsAmendedBy     LabReport[]             @relation("LabReportsAmendedBy")
 
   emailVerified DateTime?
   image         String?
-  status        String    @default("ACTIVE")
+
+  // ── Task 3: Granular Receptionist Permissions ──
+  permissionProfile           UserPermissionProfile?
+  updatedReceptionistProfiles UserPermissionProfile[] @relation("ReceptionistProfileUpdater")
+  status                      String                  @default("ACTIVE")
 
   usedActivationCodes    ActivationCode[] @relation("CodeUser")
   createdActivationCodes ActivationCode[] @relation("CodeCreator")
@@ -278,6 +292,7 @@ model Clinic {
   superAdminNotifications SuperAdminNotification[]
   bookings                Booking[]
   auditLogs               AuditLog[]
+  featureOverrides        ClinicFeatureOverride[]
   doctorAttendances       DoctorAttendance[]
   branches                Branch[]
   galleryItems            GalleryItem[]
@@ -294,6 +309,7 @@ model Clinic {
   labSamples              LabSample[]
   labResults              LabResult[]
   labReports              LabReport[]
+  clinicVisitTypes        ClinicVisitType[]
 
   @@index([ownerId])
   @@index([phone])
@@ -307,15 +323,19 @@ model Patient {
   email           String?
   archivedAt      DateTime?
   gender          Gender
-  dateOfBirth     DateTime
+  dateOfBirth     DateTime?
+  birthYear       Int?
+  ageSource       AgeSource?
   address         String?
   allergies       PatientAllergy[]
   medicalHistory  PatientMedicalHistory[]
   surgicalHistory PatientSurgicalHistory[]
   clinicId        String
   branchId        String?
+  primaryDoctorId String?
   clinic          Clinic                   @relation(fields: [clinicId], references: [id], onDelete: Restrict)
   branch          Branch?                  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  primaryDoctor   User?                    @relation("PatientPrimaryDoctor", fields: [primaryDoctorId], references: [id], onDelete: SetNull)
   appointments    Appointment[]
   invoices        Invoice[]
   visits          Visit[]
@@ -330,6 +350,7 @@ model Patient {
 
   @@index([clinicId])
   @@index([branchId])
+  @@index([primaryDoctorId])
   @@index([phone])
   @@index([email])
   @@index([clinicId, archivedAt])
@@ -985,9 +1006,15 @@ model Appointment {
   notes     String?
   type      AppointmentType   @default(SCHEDULED)
   status    AppointmentStatus @default(SCHEDULED)
+
+  // ── Task 4: Visit Type & Price Enforcement ──
+  visitTypeId     String?
+  visitType       ClinicVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: SetNull)
+  priceOverridden Boolean          @default(false)
+
   arrivedAt DateTime?
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
   visit     Visit?
   reminders Reminder[]
@@ -1020,6 +1047,12 @@ model Visit {
   queueNumber   Int?
   priority      Priority    @default(MEDIUM)
   checkedInAt   DateTime?
+
+  // ── Task 4: Visit Type & Price Enforcement ──
+  visitTypeId     String?
+  visitType       ClinicVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: SetNull)
+  priceOverridden Boolean          @default(false)
+  finalPrice      Decimal?         @db.Decimal(10, 2)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1190,6 +1223,28 @@ model ClinicService {
   @@unique([clinicId, name])
   @@index([clinicId, isActive])
   @@map("clinic_services")
+}
+
+// ── Task 4: كتالوج أنواع الزيارات (Visit Types Catalog) ──
+model ClinicVisitType {
+  id           String   @id @default(cuid())
+  clinicId     String
+  clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  name         String
+  nameAr       String?
+  description  String?
+  defaultPrice Decimal  @default(0) @db.Decimal(10, 2)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  appointments Appointment[]
+  visits       Visit[]
+
+  @@unique([clinicId, name])
+  @@index([clinicId, isActive])
+  @@map("clinic_visit_types")
 }
 
 model LaboratoryConfig {
@@ -1481,4 +1536,69 @@ model LabReport {
 
   @@index([clinicId, status])
   @@index([patientId])
+}
+
+// ═══════════════════════════════════════════════
+// Task 2 — Super Admin Per-Clinic Feature Overrides
+// A row here is an EXPLICIT override for one feature of one clinic.
+// No row = the clinic inherits its current subscription plan default.
+// "Use Plan Default" = delete the override row.
+// ═══════════════════════════════════════════════
+
+model ClinicFeatureOverride {
+  id              String    @id @default(cuid())
+  clinicId        String
+  clinic          Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  featureKey      String
+  enabled         Boolean
+  note            String?
+  expiresAt       DateTime?
+  createdByUserId String?
+  createdByUser   User?     @relation("ClinicFeatureOverrideCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([clinicId, featureKey])
+  @@index([clinicId])
+  @@map("clinic_feature_overrides")
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// ── Task 3: Granular Receptionist Permissions ──────────────────────────────
+// Per-user permission assignment for RECEPTIONIST accounts. Two-layer design:
+//   UserPermissionProfile.mode = "LEGACY" (or no row at all) → the role's
+//     existing behavior (backward compatible, spec §18);
+//   mode = "CUSTOM" → the stored UserPermission rows decide access
+//     (fail-closed: a catalog key without a granted row is denied).
+// Clinic-level feature entitlements stay completely separate (Task 2 models).
+// ══════════════════════════════════════════════════════════════════════════
+
+model UserPermissionProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  mode        String   @default("LEGACY") // LEGACY | CUSTOM (validated app-side)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy   User?            @relation("ReceptionistProfileUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  permissions UserPermission[]
+
+  @@index([updatedById])
+  @@map("user_permission_profiles")
+}
+
+model UserPermission {
+  id            String   @id @default(cuid())
+  profileId     String
+  permissionKey String
+  granted       Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  profile UserPermissionProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, permissionKey])
+  @@index([profileId])
+  @@map("user_permissions")
 }

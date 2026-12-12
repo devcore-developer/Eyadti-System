@@ -1,3 +1,4 @@
+// ══════════════════════════════════════════════════════════════════
 "use client"
 
 import { useState, useEffect } from "react"
@@ -11,7 +12,7 @@ type Booking = {
   status: string
   createdAt: Date
   branchId: string | null
-  patient: { fullName: string; phone: string; gender: string; dateOfBirth: Date; id: string }
+  patient: { fullName: string; phone: string; gender: string; dateOfBirth: Date | null; id: string }
   doctor: { name: string; image?: string | null; specialty?: string | null }
   appointment: {
     dateTime: Date | null
@@ -55,7 +56,7 @@ export function OnlineBookingsClient({ bookings: initialBookings, clinicId }: { 
           setBookings(prev => {
             const prevIds = new Set(prev.map(b => b.id))
             const newIds = new Set((result.data as Booking[]).map(b => b.id))
-            
+
             // تحديث الـ State فقط إذا تمت إضافة أو إزالة حجز
             if (prevIds.size !== newIds.size || [...newIds].some(id => !prevIds.has(id))) {
               return result.data as Booking[]

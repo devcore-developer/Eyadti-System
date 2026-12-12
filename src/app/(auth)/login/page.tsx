@@ -3,6 +3,8 @@
 import { useState } from "react"
 import { Stethoscope, Mail, Lock, ArrowRight, Shield, Users, CalendarDays } from "lucide-react"
 import { loginAction } from "@/actions/auth"
+// ── Task 3 Part 1: false "Something went wrong" flash fix ──
+import { isNextRedirectError } from "@/lib/auth/redirect-errors"
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")
@@ -23,9 +25,18 @@ export default function LoginPage() {
       if (result && !result.success && result.error) {
         setError(result.error)
       }
-    } catch {
-      // ✅ NEXT_REDIRECT errors مش بتنمسك هنا - Next.js بيشتغل عليها تلقائياً
-      // لو وصلنا هنا، ده error حقيقي مش متوقع
+    } catch (error) {
+      // ── Task 3 Part 1 ─────────────────────────────────────────────
+      // قبل الإصلاح: أي رفض للـ promise كان يعرض "Something went wrong".
+      // على Next.js 16، الـ redirect الناتج من signIn({ redirectTo }) داخل
+      // الـ Server Action بيصل للكلاينت كرفض للـ promise و digests يبدأ بـ
+      // "NEXT_REDIRECT" — وده مش فشل تسجيل دخول، ده نجاح والملاحة جارية.
+      // فشل حقيقي ببيانات غلط بيرجع كـ result عادي (مش exception) من
+      // loginAction، فخط الأدمن/الباسورد الغلط لسه شغال زي ما هو.
+      if (isNextRedirectError(error)) {
+        return // تسجيل الدخول نجح — الملاحة لـ /dashboard جارية، مفيش أي خطأ
+      }
+      // لو وصلنا هنا، ده error حقيقي مش متوقع — يفضل ظاهر زي ما هو
       setError("Something went wrong. Please try again.")
     } finally {
       setLoading(false)

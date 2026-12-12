@@ -1,5 +1,10 @@
 "use client"
 
+// src/components/admin/user-table.tsx
+// Task 3 Part 3: adds a "Permissions" action for RECEPTIONIST rows
+// (Staff Management → Receptionist → Manage Permissions, spec §17).
+// Everything else is unchanged.
+
 import { useState } from "react"
 import Link from "next/link"
 import { Role } from "@prisma/client"
@@ -68,6 +73,15 @@ export function UserTable({ users, currentUserId }: Props) {
                         <Link href={`/admin/users/edit/${user.id}`} className="font-medium text-primary hover:text-primary/80 text-xs">
                           Edit
                         </Link>
+                        {/* ── Task 3: Receptionist granular permissions ── */}
+                        {user.role === "RECEPTIONIST" && (
+                          <Link
+                            href={`/admin/users/${user.id}/permissions`}
+                            className="font-medium text-sky-600 hover:text-sky-700 text-xs"
+                          >
+                            Permissions
+                          </Link>
+                        )}
                         {user.id !== currentUserId && user.role !== "SUPER_ADMIN" && (
                           <button 
                             onClick={() => setDeleteTarget(user)}
@@ -103,6 +117,12 @@ export function UserTable({ users, currentUserId }: Props) {
                 <Link href={`/admin/users/edit/${user.id}`} className="text-xs font-medium text-primary">
                   Edit
                 </Link>
+                {/* ── Task 3: Receptionist granular permissions ── */}
+                {user.role === "RECEPTIONIST" && (
+                  <Link href={`/admin/users/${user.id}/permissions`} className="text-xs font-medium text-sky-600">
+                    Permissions
+                  </Link>
+                )}
                 {user.id !== currentUserId && user.role !== "SUPER_ADMIN" && (
                   <button 
                     onClick={() => setDeleteTarget(user)}

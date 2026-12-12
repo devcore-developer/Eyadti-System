@@ -1,6 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db"
+import { hasUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
 import { auth } from "@/lib/auth"
 import { invoiceCreateSchema, updateInvoiceStatusSchema } from "@/lib/validations/invoice"
 import type { ActionResult } from "@/types"
@@ -14,6 +15,10 @@ export async function createInvoice(formData: FormData): Promise<ActionResult> {
   const session = await auth()
   if (!session?.user || (session.user.role !== "ADMIN" && session.user.role !== "RECEPTIONIST")) {
     return { success: false, error: "Unauthorized" }
+  }
+  // ── TASK 3 (spec §20/§21): granular receptionist permission ──
+  if (session.user.role === "RECEPTIONIST" && !(await hasUserPermission(session.user.id, "invoices.create"))) {
+    return { success: false, error: "You do not have permission to create invoices." }
   }
 
   const items = []
@@ -105,6 +110,10 @@ export async function updateInvoiceStatus(
   const session = await auth()
   if (!session?.user || (session.user.role !== "ADMIN" && session.user.role !== "RECEPTIONIST")) {
     return { success: false, error: "Unauthorized" }
+  }
+  // ── TASK 3 (spec §20/§21): granular receptionist permission ──
+  if (session.user.role === "RECEPTIONIST" && !(await hasUserPermission(session.user.id, "invoices.update"))) {
+    return { success: false, error: "You do not have permission to update invoice status." }
   }
 
   const raw = {

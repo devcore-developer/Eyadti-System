@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { redirect } from "next/navigation"
+import { requireReceptionistPagePermission } from "@/lib/permissions/user-permissions" // ── TASK 3 ──
 import { QueueCard } from "@/components/waiting-room/queue-card"
 import { VisitStatus, PaymentMethod, PaymentWorkflow } from "@prisma/client"
 import type { PaymentStatusInfo } from "@/lib/actions/payment-workflow"
@@ -33,6 +34,7 @@ export default async function WaitingRoomPage() {
   const session = await auth()
   if (!session?.user) redirect("/login")
   if (!["SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST"].includes(session.user.role)) redirect("/dashboard")
+  await requireReceptionistPagePermission("waiting_room.view") // ── TASK 3 (spec §21) ──
 
   const clinicId = session.user.clinicId
 
@@ -48,7 +50,12 @@ export default async function WaitingRoomPage() {
   // ══════════════════════════════════════════════════
   // FETCH ACTIVE VISITS
   // ═══ FIX: Exclude COMPLETED status from active query
-  // ══════════════════════════════════════════════════
+  // ═══ TASK 5 (§20): ARRIVAL-BASED ORDER — the queue is ordered by the ACTUAL
+  // ═══ arrival/check-in timestamp (server clock), with the stable daily queue
+  // ═══ token as the tie-breaker. A patient's original scheduled appointment
+  // ═══ time never moves them ahead of people who arrived before them (§19).
+  // ═══ Emergency priority (existing clinical behavior) still floats to the top.
+  // ════════════════════════════════════════════════════════════════
   const activeVisitStatuses: VisitStatus[] = [
     VisitStatus.WAITING, 
     VisitStatus.WITH_DOCTOR, 
@@ -71,16 +78,24 @@ export default async function WaitingRoomPage() {
     },
     orderBy: [
       { priority: "desc" },
-      { queueNumber: "asc" },
+      { checkedInAt: "asc" },   // ← TASK 5: actual arrival order (§19/§20)
+      { queueNumber: "asc" },   //     stable token as tie-breaker (§21)
     ],
   })
 
   // ════════════════════════════════════════════════════
   // CALCULATE WAITING POSITION (before serialization)
-  // ══════════════════════════════════════════════
+  // ═══ TASK 5: positions are computed over the arrival-ordered WAITING
+  // ═══ queue, so #1 is whoever arrived first — not whoever booked first.
+  // ════════════════════════════════════════════════════════════════
   const waitingQueue = activeVisits
     .filter(v => v.status === VisitStatus.WAITING)
-    .sort((a, b) => (a.queueNumber ?? Infinity) - (b.queueNumber ?? Infinity))
+    .sort((a, b) => {
+      const ta = a.checkedInAt ? a.checkedInAt.getTime() : Infinity
+      const tb = b.checkedInAt ? b.checkedInAt.getTime() : Infinity
+      if (ta !== tb) return ta - tb
+      return (a.queueNumber ?? Infinity) - (b.queueNumber ?? Infinity)
+    })
   const waitingPositionMap = new Map<string, number>()
   waitingQueue.forEach((v, idx) => {
     waitingPositionMap.set(v.id, idx + 1)
@@ -129,6 +144,8 @@ export default async function WaitingRoomPage() {
       status: v.status,
       checkedInAt: v.checkedInAt ? v.checkedInAt.toISOString() : null,
       scheduledTime: v.appointment?.dateTime?.toISOString() || v.visitDate.toISOString(),
+      // TASK 5 (§32): booked slot passed as informational context only
+      appointmentDateTime: v.appointment?.dateTime?.toISOString() || null,
       paymentInfo,
       showBillingAction,
       billingActionLabel,
@@ -147,7 +164,7 @@ export default async function WaitingRoomPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Waiting Room</h1>
           <p className="text-sm text-muted-foreground">
-            Patients currently inside the clinic
+            Patients currently inside the clinic — in arrival order
             <span className="text-xs bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-md ml-2 font-mono">
               {workflow.replace(/_/g, " ")}
             </span>
@@ -204,6 +221,7 @@ export default async function WaitingRoomPage() {
               paymentInfo={visit.paymentInfo}
               clinicId={clinicId}
               waitingPosition={visit.waitingPosition}
+              appointmentDateTime={visit.appointmentDateTime}
             />
           ))}
         </div>

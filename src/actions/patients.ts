@@ -1,7 +1,17 @@
 "use server"
 
+// ── TASK 2 UPDATES (نفس ملف src/lib/actions/patients.ts للدوال المشتركة) ──
+//
+// 1) حارس الميزة (§20): requireRole للصلاحيات + assertClinicFeature(clinicId, "PATIENTS") للميزة.
+// 2) الطبيب المسؤول (§7/§8): primaryDoctorId بيتحقق سيرفر سايد بـ requireEligibleDoctor.
+//
+// ملاحظة: النسخة الكاملة (بحث + حذف آمن + أرشفة + تاريخ طبي) في
+// src/lib/actions/patients.ts — الملف ده للدوال الأساسية بس زي Task 1.
+
 import { prisma } from "@/lib/db"
 import { requireRole } from "@/lib/permissions" // ← استخدمنا الدالة الجديدة
+import { assertClinicFeature } from "@/lib/features/feature-check" // ← TASK 2 (hotfix: façade متوافقة مع كل إصدارات entitlements)
+import { requireEligibleDoctor } from "@/lib/features/doctor-eligibility" // ← TASK 2
 import { patientCreateSchema, patientUpdateSchema } from "@/lib/validations/patient"
 import type { ActionResult } from "@/types"
 import { revalidatePath } from "next/cache"
@@ -15,6 +25,8 @@ export async function createPatient(formData: FormData): Promise<ActionResult> {
   try {
     // ✅ مسموح للأدمين والدكتور والريسبشن (والسوبر أدمن بيعدي من غير سؤال)
     const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ✅ TASK 2: حارس الميزة — الصلاحيات فوق، والميزة هنا (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
 
     const raw = {
       fullName: formData.get("fullName") as string,
@@ -34,6 +46,10 @@ export async function createPatient(formData: FormData): Promise<ActionResult> {
       }
     }
 
+    // ✅ TASK 2 (§7/§8): الطبيب المسؤول إجباري عند الإنشاء + تحقق سيرفر سايد
+    const primaryDoctorId = ((formData.get("primaryDoctorId") as string) || "").trim()
+    await requireEligibleDoctor(clinicId, primaryDoctorId)
+
     await enforceUsageLimit(clinicId, "PATIENTS")
 
     const patient = await prisma.patient.create({
@@ -42,8 +58,9 @@ export async function createPatient(formData: FormData): Promise<ActionResult> {
         phone: validated.data.phone.trim(),
         email: validated.data.email?.trim() || null,
         gender: validated.data.gender as Gender,
-        dateOfBirth: new Date(validated.data.dateOfBirth),
+        dateOfBirth: validated.data.dateOfBirth ? new Date(validated.data.dateOfBirth) : null,
         address: validated.data.address?.trim() || null,
+        primaryDoctorId: primaryDoctorId, // ← TASK 2: الطبيب المسؤول
         clinicId: clinicId, // ← استخدام الـ clinicId الجاهز
       },
     })
@@ -61,7 +78,7 @@ export async function createPatient(formData: FormData): Promise<ActionResult> {
       })
     }
   } catch (error: any) {
-    // لو الـ requireRole رمى Error، هنرجعه للفرونت عشان يظهره
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     console.error(error)
     return { success: false, error: error.message || "Failed to create patient." }
@@ -79,6 +96,8 @@ export async function updatePatient(
   try {
     // ✅ مسموح للأدمين والدكتور (والسوبر أدمن)
     const { clinicId, userId } = await requireRole("ADMIN", "DOCTOR")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
 
     const existing = await prisma.patient.findFirst({
       where: { id: patientId, clinicId: clinicId },
@@ -103,6 +122,12 @@ export async function updatePatient(
       }
     }
 
+    // ✅ TASK 2 (§8): لو الفورم بعت طبيب مسؤول يتتحقق؛ لو مبعتش بيفضل القديم.
+    const primaryDoctorId = ((formData.get("primaryDoctorId") as string) || "").trim()
+    if (primaryDoctorId) {
+      await requireEligibleDoctor(clinicId, primaryDoctorId)
+    }
+
     const updatedPatient = await prisma.patient.update({
       where: { id: patientId },
       data: {
@@ -110,8 +135,9 @@ export async function updatePatient(
         phone: validated.data.phone.trim(),
         email: validated.data.email?.trim() || null,
         gender: validated.data.gender as Gender,
-        dateOfBirth: new Date(validated.data.dateOfBirth),
+        dateOfBirth: validated.data.dateOfBirth ? new Date(validated.data.dateOfBirth) : null,
         address: validated.data.address?.trim() || null,
+        ...(primaryDoctorId ? { primaryDoctorId } : {}),
       },
     })
 
@@ -125,6 +151,7 @@ export async function updatePatient(
       newValues: updatedPatient,
     })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     console.error(error)
     return { success: false, error: "Failed to update patient." }
@@ -146,6 +173,8 @@ export async function deletePatient(
   try {
     // ✅ مسموح للأدمين بس (والسوبر أدمن)
     const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
+    // ✅ TASK 2: حارس الميزة (§20)
+    await assertClinicFeature(clinicId, "PATIENTS")
 
     const existing = await prisma.patient.findFirst({
       where: { id: patientId, clinicId: clinicId },
@@ -209,6 +238,7 @@ export async function deletePatient(
       oldValues: existing,
     })
   } catch (error: any) {
+    if (error.name === "FeatureDisabledError") return { success: false, error: "This feature is not available for your clinic." }
     if (error.name === "AuthorizationError") return { success: false, error: error.message }
     if (error?.code === "P2003") {
       return {

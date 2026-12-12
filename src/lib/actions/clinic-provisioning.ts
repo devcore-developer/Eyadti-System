@@ -12,6 +12,7 @@ import {
   ClinicProvisioningInput,
 } from "@/lib/validations/clinic-provisioning"
 import { sendStaffInvitationEmail } from "@/lib/email"
+import { FEATURES, getFeature } from "@/lib/features/catalog" // ✨ TASK 2 (Part 4)
 
 // ═══════════════════════════════════════════════════════════════
 // ✨ NEW FILE (Task 2): Super Admin Clinic Provisioning
@@ -51,6 +52,21 @@ function slugify(name: string): string {
 }
 
 type StaffInput = { fullName: string; email: string; phone?: string; specialty?: string; degree?: string }
+
+// ✨ TASK 2 (Part 4): افتراضي الخطة لكل ميزة — بنفس منطق المحرك (buildPlanIncluded):
+//   core → دايمًا متاحة • planFlag → عمود الخطة نفسه • بدون planFlag → متاحة افتراضيًا
+function computePlanIncludedKeys(plan: Record<string, unknown>): Set<string> {
+  const included = new Set<string>()
+  for (const f of FEATURES) {
+    if (f.isCore) { included.add(f.key); continue }
+    if (f.planFlag) {
+      if (plan[f.planFlag] === true) included.add(f.key)
+    } else {
+      included.add(f.key)
+    }
+  }
+  return included
+}
 
 // ─── Overview (All Clinics page) ────────────────────────────────
 
@@ -224,6 +240,27 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
       return { success: false, error: "Selected plan is not available." }
     }
 
+    // ✨ TASK 2 (Part 4): مفاتيح الميزات لازم تكون معروفة في الكتالوج وغير أساسية
+    if (input.features && Object.keys(input.features).length > 0) {
+      const unknownKeys = Object.keys(input.features).filter((k) => !getFeature(k))
+      if (unknownKeys.length > 0) {
+        return { success: false, error: `Unknown feature(s): ${unknownKeys.join(", ")}` }
+      }
+      const coreKeys = Object.keys(input.features).filter((k) => getFeature(k)?.isCore)
+      if (coreKeys.length > 0) {
+        return { success: false, error: `Mandatory platform feature(s) cannot be overridden: ${coreKeys.join(", ")}` }
+      }
+    }
+
+    // ✨ TASK 2 (Part 4): الـ overrides الابتدائية = **فقط الفروقات** عن افتراضي الخطة —
+    // الباقي بيفضل بتابع الخطة (Default) فتغيير الخطة بعدين بيوصله طبيعي (§13/§22).
+    const planIncludedKeys = computePlanIncludedKeys(plan as unknown as Record<string, unknown>)
+    const initialFeatureOverrides = input.features
+      ? Object.entries(input.features)
+          .filter(([key, enabled]) => enabled !== planIncludedKeys.has(key))
+          .map(([featureKey, enabled]) => ({ featureKey, enabled }))
+      : []
+
     // 3) الـ slug: أوتوماتيك من الاسم لو فاضي، ولازم يكون فريد
     const baseSlug = input.clinic.slug?.trim() ? input.clinic.slug.trim() : slugify(input.clinic.name) || `clinic-${randomUUID().slice(0, 8)}`
     const slugTaken = await prisma.clinic.findUnique({ where: { slug: baseSlug }, select: { id: true } })
@@ -320,6 +357,21 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
         },
       })
 
+      // ✨ TASK 2 (Part 4): تخزين فروقات الميزات الابتدائية داخل نفس الـ transaction —
+      // لو فشل أي جزء مفيش عيادة بتتقفل من غير ميزاتها المتفق عليها.
+      if (initialFeatureOverrides.length > 0) {
+        await tx.clinicFeatureOverride.createMany({
+          data: initialFeatureOverrides.map((o) => ({
+            clinicId: newClinic.id,
+            featureKey: o.featureKey,
+            enabled: o.enabled,
+            note: "Initial feature selection at clinic creation (wizard)",
+            expiresAt: null,
+            createdByUserId: session.userId,
+          })),
+        })
+      }
+
       const assignToBranch = input.assignAllStaffToPrimaryBranch
 
       for (const doctor of input.doctors) {
@@ -414,6 +466,18 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
       entityId: clinic.id,
       newValues: { planId: plan.id, planName: plan.name, status: isTrial ? "TRIAL" : "ACTIVE", billingCycle: input.billingCycle, endDate },
     })
+
+    // ✨ TASK 2 (Part 4): audit لاختيار الميزات الابتدائي (لو فيه فروقات اتخزنت)
+    if (initialFeatureOverrides.length > 0) {
+      await auditLog({
+        clinicId: clinic.id,
+        userId: session.userId,
+        action: "BULK_UPDATE",
+        entityType: "CLINIC_FEATURE_OVERRIDE",
+        entityId: clinic.id,
+        newValues: { initial: true, keys: initialFeatureOverrides.map((o) => `${o.featureKey}=${o.enabled}`) },
+      })
+    }
 
     // ── إرسال الدعوات (بعد الـ commit — الفشل مش بيلغي إنشاء العيادة) ──
     const emailConfigured = !!process.env.RESEND_API_KEY

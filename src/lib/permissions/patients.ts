@@ -8,6 +8,15 @@ const RECEPTIONIST_PERMISSIONS = [
   "patient:create",
   "patient:view",
   "visit:view",
+  // ── TASK 5 (§11): FIX — "Call Patient" from the Waiting Room. ──
+  // updateVisitStatus() (the action behind the Call Patient / queue buttons)
+  // guards this key; without it every Receptionist call was rejected with
+  // Forbidden and the UI swallowed the error silently. Queue status management
+  // ("waiting-room:manage") is already an intended Receptionist responsibility —
+  // this grants the matching status-transition capability at the role layer,
+  // while the individual user-permission layer (waiting_room.manage) still
+  // governs customized receptionist accounts.
+  "visit:change_status",
   "waiting-room:manage",
   "online-booking:manage",
   "schedule:manage",

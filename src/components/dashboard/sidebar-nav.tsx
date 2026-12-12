@@ -25,12 +25,16 @@ import {
 } from "lucide-react"
 import { Separator } from "@/components/ui/separator"
 import { useSubscription } from "@/hooks/use-subscription"
+// ── TASK 3: receptionist permission filtering (pure helpers, spec §22) ──
+import { filterNavByReceptionistPermissions, type PermissionNavItem } from "@/lib/permissions/receptionist-nav"
 
 type NavItem = {
   name: string
   href: string
   icon: React.ComponentType<{ className?: string }>
   featureKey?: string
+  // ── TASK 3: receptionist permission key required to see this item ──
+  permissionKey?: string
 }
 
 type NavSection = {
@@ -49,14 +53,14 @@ type NavSection = {
 
 const mainNav: NavItem[] = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { name: "New Visit", href: "/reception/new", icon: UserPlus },
-  { name: "Patients", href: "/patients", icon: Users },
-  { name: "Appointments", href: "/appointments", icon: CalendarDays },
-  { name: "Waiting Room", href: "/waiting-room", icon: Monitor },
-  { name: "Online Bookings", href: "/appointments/online", icon: Globe, featureKey: "ONLINE_BOOKING" },
-  { name: "Invoices", href: "/invoices", icon: Receipt },
+  { name: "New Visit", href: "/reception/new", icon: UserPlus, permissionKey: "waiting_room.manage" },
+  { name: "Patients", href: "/patients", icon: Users, permissionKey: "patients.view" },
+  { name: "Appointments", href: "/appointments", icon: CalendarDays, permissionKey: "appointments.view" },
+  { name: "Waiting Room", href: "/waiting-room", icon: Monitor, permissionKey: "waiting_room.view" },
+  { name: "Online Bookings", href: "/appointments/online", icon: Globe, featureKey: "ONLINE_BOOKING", permissionKey: "online_booking.view" },
+  { name: "Invoices", href: "/invoices", icon: Receipt, permissionKey: "invoices.view" },
   // ✅ عنصر المختبر الوحيد
-  { name: "Laboratory", href: "/laboratory", icon: FlaskConical, featureKey: "LABORATORY_MODULE" },
+  { name: "Laboratory", href: "/laboratory", icon: FlaskConical, featureKey: "LABORATORY_MODULE", permissionKey: "laboratory.view" },
 ]
 
 const adminSectionNav: NavItem[] = [
@@ -119,9 +123,22 @@ function getNavForRole(role: string): NavSection[] {
   return sections
 }
 
-export function SidebarNav({ userRole, features }: { userRole: string; features?: Record<string, boolean> }) {
+export function SidebarNav({
+  userRole,
+  features,
+  permissions,
+}: {
+  userRole: string
+  features?: Record<string, boolean>
+  permissions?: string[] | null
+}) {
   const pathname = usePathname()
-  const sections = getNavForRole(userRole)
+  const sections = getNavForRole(userRole) // ── TASK 3 hotfix: sections كانت بتتقرا هنا من غير تعريف ──
+
+  // ── TASK 3 (spec §22): filter the sidebar ONLY for Receptionists; ADMIN,
+  // DOCTOR and SUPER_ADMIN sidebars are never touched by the permission layer.
+  const receptionistPermissionSet =
+    userRole === "RECEPTIONIST" ? new Set(permissions ?? []) : null
   const { hasFeatureAccess: hookAccess } = useSubscription()
 
   function isActive(href: string) {
@@ -135,6 +152,10 @@ export function SidebarNav({ userRole, features }: { userRole: string; features?
 
   function renderNavItem(item: NavItem, isPlatformStyle = false) {
     if (item.featureKey && !checkFeature(item.featureKey)) {
+      return null
+    }
+    // ── TASK 3 ──
+    if (receptionistPermissionSet && item.permissionKey && !receptionistPermissionSet.has(item.permissionKey)) {
       return null
     }
 

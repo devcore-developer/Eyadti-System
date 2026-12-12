@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { requireRole } from "@/lib/permissions"
+import { requireUserPermission, hasUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
 import { z } from "zod"
 import type { ActionResult } from "@/types"
 import { revalidatePath } from "next/cache"
@@ -10,6 +11,8 @@ import { Gender, VisitStatus, Priority, AppointmentType, AppointmentStatus } fro
 import { enforceUsageLimit } from "@/lib/services/usage-limits"
 import { auditLog } from "@/lib/services/audit"
 import { getClinicPaymentPolicy, isPreVisitPaymentRequired } from "@/lib/actions/payment-workflow"
+import { resolveVisitPrice, priceSnapshotFields, type VisitPriceSnapshot } from "@/lib/services/visit-pricing" // ✨ TASK 4
+import { resolveFlexibleAge } from "@/lib/patients/patient-age" // ✨ TASK 4 (العمر المرن)
 
 const PatientVisitSchema = z.object({
   patientId: z.string().optional(),
@@ -21,6 +24,17 @@ const PatientVisitSchema = z.object({
   doctorId: z.string().min(1, "Select a doctor"),
   visitDate: z.string().min(1, "Visit date is required"),
   visitType: z.string().optional(),
+  // ✨ TASK 4 (§14-§18): نوع الزيارة من كتالوج العيادة + السعر النهائي القابل للتعديل
+  visitTypeId: z.string().optional(),
+  finalPrice: z.string().optional(),
+  priceOverrideReason: z.string().optional(),
+  // ✨ TASK 4 (§4): العمر المرن لمريض جديد
+  ageMode: z.string().optional(),
+  ageYears: z.string().optional(),
+  birthYear: z.string().optional(),
+  dobYear: z.string().optional(),
+  dobMonth: z.string().optional(),
+  dobDay: z.string().optional(),
   notes: z.string().optional(),
   complaints: z.array(z.string()).optional(),
   diagnoses: z.array(z.string()).optional(),
@@ -128,6 +142,10 @@ export async function createPatientVisit(formData: FormData): Promise<ActionResu
   if (!["SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST"].includes(session.user.role)) {
     return { success: false, error: "Forbidden" }
   }
+  // ── TASK 3 (spec §20/§21): granular receptionist permission layer ──
+  if (session.user.role === "RECEPTIONIST" && !(await hasUserPermission(session.user.id, "waiting_room.manage"))) {
+    return { success: false, error: "You do not have permission to manage the waiting room." }
+  }
 
   const clinicId = session.user.clinicId
   const patientId = (formData.get("patientId") as string) || ""
@@ -139,7 +157,6 @@ export async function createPatientVisit(formData: FormData): Promise<ActionResu
     const phone = formData.get("phone") as string
     if (!name || !phone) return { success: false, error: "Name and Phone are required for new patients" }
   }
-
   const raw = {
     patientId,
     fullName: (formData.get("fullName") as string) || "",
@@ -150,6 +167,16 @@ export async function createPatientVisit(formData: FormData): Promise<ActionResu
     doctorId: (formData.get("doctorId") as string) || "",
     visitDate: (formData.get("visitDate") as string) || "",
     visitType: (formData.get("visitType") as string) || "",
+    // ✨ TASK 4: حقول نوع الزيارة/السعر/العمر المرن
+    visitTypeId: (formData.get("visitTypeId") as string) || "",
+    finalPrice: (formData.get("finalPrice") as string) || "",
+    priceOverrideReason: (formData.get("priceOverrideReason") as string) || "",
+    ageMode: (formData.get("ageMode") as string) || "",
+    ageYears: (formData.get("ageYears") as string) || "",
+    birthYear: (formData.get("birthYear") as string) || "",
+    dobYear: (formData.get("dobYear") as string) || "",
+    dobMonth: (formData.get("dobMonth") as string) || "",
+    dobDay: (formData.get("dobDay") as string) || "",
     notes: (formData.get("notes") as string) || "",
     complaints: safeJsonParse(formData.get("complaints") as string),
     diagnoses: safeJsonParse(formData.get("diagnoses") as string),
@@ -178,6 +205,40 @@ export async function createPatientVisit(formData: FormData): Promise<ActionResu
       }))
     ])
 
+    // ── ✨ TASK 4 (§4): العمر المرن لمريض جديد — مفيش تواريخ مصطنعة ──
+    const flexibleAge = parsed.data.ageMode
+      ? resolveFlexibleAge({
+          mode: parsed.data.ageMode,
+          ageYears: parsed.data.ageYears || null,
+          birthYear: parsed.data.birthYear || null,
+          dobYear: parsed.data.dobYear || null,
+          dobMonth: parsed.data.dobMonth || null,
+          dobDay: parsed.data.dobDay || null,
+        })
+      : null
+    if (flexibleAge && flexibleAge.errors.length > 0) {
+      return { success: false, error: flexibleAge.errors[0] }
+    }
+
+    // ── ✨ TASK 4 (§14-§18): سعر الزيارة من كتالوج العيادة سيرفر سايد ──
+    // لا ثقة بأي سعر جاي من العميل: الافتراضي بيتقرأ من الداتابيز، والـ override
+    // بيتحقق (≥ 0) وبيتسجل بالكامل (من، وقت، سبب). النوع لازم يكون نشط
+    // وتابع لنفس العيادة — أي visitTypeId أجنبي مرفوض (§30).
+    let priceSnapshot: VisitPriceSnapshot | null = null
+    if (parsed.data.visitTypeId) {
+      const resolution = await resolveVisitPrice(prisma, clinicId, {
+        visitTypeId: parsed.data.visitTypeId,
+        priceOverride: parsed.data.finalPrice || null,
+        priceOverrideReason: parsed.data.priceOverrideReason || null,
+        overriddenById: session.user.id,
+        overriddenByName: session.user.name || null,
+      })
+      if (!resolution.ok || !resolution.snapshot) {
+        return { success: false, error: resolution.error || "Failed to resolve visit price." }
+      }
+      priceSnapshot = resolution.snapshot
+    }
+
     // ── Determine appointment type and whether to create visit immediately ──
     const visitIsToday = isToday(parsed.data.visitDate)
     const paymentPolicy = await getClinicPaymentPolicy(clinicId)
@@ -191,12 +252,36 @@ export async function createPatientVisit(formData: FormData): Promise<ActionResu
 
       // ── Create patient if new ──
       if (isNewPatient) {
+        // ✨ TASK 4 (§5): FIX — الفورم القديم كان بيكتب 1990-01-01 وهمي!
+        // الأولوية: قسم العمر المرن الجديد → التاريخ الكامل القديم → null.
+        let newPatientAge: { dateOfBirth: Date | null; birthYear: number | null; ageAtRegistration: number | null; ageRecordedAt: Date | null; ageSource: "EXACT_DOB" | "BIRTH_YEAR" | "AGE_ONLY" | null } = {
+          dateOfBirth: null, birthYear: null, ageAtRegistration: null, ageRecordedAt: null, ageSource: null,
+        }
+        if (flexibleAge) {
+          newPatientAge = {
+            dateOfBirth: flexibleAge.dateOfBirth,
+            birthYear: flexibleAge.birthYear,
+            ageAtRegistration: flexibleAge.ageAtRegistration,
+            ageRecordedAt: flexibleAge.ageRecordedAt,
+            ageSource: flexibleAge.ageSource,
+          }
+        } else {
+          const legacyDob = parsed.data.dateOfBirth ? new Date(parsed.data.dateOfBirth) : null
+          if (legacyDob && !Number.isNaN(legacyDob.getTime()) && legacyDob.getFullYear() >= 1900) {
+            newPatientAge = { dateOfBirth: legacyDob, birthYear: legacyDob.getFullYear(), ageAtRegistration: null, ageRecordedAt: null, ageSource: "EXACT_DOB" }
+          }
+        }
+
         const newPatient = await tx.patient.create({
           data: {
             fullName: parsed.data.fullName!,
             phone: parsed.data.phone!,
             gender: (parsed.data.gender || "MALE") as Gender,
-            dateOfBirth: parsed.data.dateOfBirth ? new Date(parsed.data.dateOfBirth) : new Date("1990-01-01"),
+            dateOfBirth: newPatientAge.dateOfBirth,
+            birthYear: newPatientAge.birthYear,
+            ageAtRegistration: newPatientAge.ageAtRegistration,
+            ageRecordedAt: newPatientAge.ageRecordedAt,
+            ageSource: newPatientAge.ageSource,
             address: parsed.data.nationalId || null,
             clinicId,
           }
@@ -244,6 +329,8 @@ export async function createPatientVisit(formData: FormData): Promise<ActionResu
           notes: appointmentNotes,
           type: appointmentType,
           status: createVisitImmediately ? AppointmentStatus.CONFIRMED : AppointmentStatus.SCHEDULED,
+          // ✨ TASK 4 (§31): الـ snapshot للسعر بيتخزن مع الموعد داخل نفس الـ transaction
+          ...(priceSnapshot ? priceSnapshotFields(priceSnapshot) : {}),
         }
       })
 
@@ -267,6 +354,8 @@ export async function createPatientVisit(formData: FormData): Promise<ActionResu
             queueNumber,
             priority: isEmergency ? Priority.URGENT : Priority.MEDIUM,
             checkedInAt: new Date(),
+            // ✨ TASK 4 (§31): نفس الـ snapshot على الزيارة — ثابت بعد الحجز (§32)
+            ...(priceSnapshot ? priceSnapshotFields(priceSnapshot) : {}),
           },
         })
 
@@ -408,7 +497,6 @@ export async function deleteVisit(visitId: string): Promise<ActionResult> {
     if (session.user.role === "DOCTOR" && visit.doctorId !== session.user.id) {
       return { success: false, error: "You can only delete your own visits" }
     }
-
     await prisma.visit.delete({ where: { id: visitId } })
     revalidatePath(`/patients/${visit.patientId}/visits`)
     revalidatePath(`/patients/${visit.patientId}`)
@@ -445,6 +533,10 @@ export async function completePreVisitCheckIn(data: {
   if (!["SUPER_ADMIN", "ADMIN", "RECEPTIONIST"].includes(session.user.role)) {
     return { success: false, error: "Forbidden" }
   }
+  // ── TASK 3 (spec §20/§21): granular receptionist permission layer ──
+  if (session.user.role === "RECEPTIONIST" && !(await hasUserPermission(session.user.id, "waiting_room.manage"))) {
+    return { success: false, error: "You do not have permission to check patients in." }
+  }
 
   const clinicId = session.user.clinicId
 
@@ -457,7 +549,17 @@ export async function completePreVisitCheckIn(data: {
         doctorId: true, 
         dateTime: true,
         notes: true,
-        status: true
+        status: true,
+        // ✨ TASK 4 (§31): سعر الحجز snapshot بينتقل للزيارة عند الـ check-in
+        visitTypeId: true,
+        visitTypeName: true,
+        basePrice: true,
+        finalPrice: true,
+        priceOverridden: true,
+        priceOverrideReason: true,
+        priceOverriddenById: true,
+        priceOverriddenByName: true,
+        priceOverriddenAt: true,
       }
     })
     
@@ -546,6 +648,20 @@ export async function completePreVisitCheckIn(data: {
           queueNumber,
           priority: data.isEmergency ? Priority.URGENT : Priority.MEDIUM,
           checkedInAt: new Date(),
+          // ✨ TASK 4 (§31): نسخ سعر الحجز على الزيارة — السعر الثابت بعد الحجز
+          ...(appointment.visitTypeId
+            ? {
+                visitTypeId: appointment.visitTypeId,
+                visitTypeName: appointment.visitTypeName,
+                basePrice: appointment.basePrice,
+                finalPrice: appointment.finalPrice,
+                priceOverridden: appointment.priceOverridden,
+                priceOverrideReason: appointment.priceOverrideReason,
+                priceOverriddenById: appointment.priceOverriddenById,
+                priceOverriddenByName: appointment.priceOverriddenByName,
+                priceOverriddenAt: appointment.priceOverriddenAt,
+              }
+            : {}),
         }
       })
       
@@ -587,6 +703,7 @@ export async function completePreVisitCheckIn(data: {
 export async function getVisitsByPatientId(patientId: string, _unsafeClinicId?: string) {
   try {
     const { clinicId } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST")
+    await requireUserPermission("waiting_room.view") // ── TASK 3 ──
     return prisma.visit.findMany({
       where: { patientId, clinicId },
       orderBy: { visitDate: "desc" },
@@ -605,6 +722,7 @@ export async function getVisitsByPatientId(patientId: string, _unsafeClinicId?: 
 export async function getVisitById(visitId: string, _unsafeClinicId?: string) {
   try {
     const { clinicId } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST")
+    await requireUserPermission("waiting_room.view") // ── TASK 3 ──
     return prisma.visit.findFirst({
       where: { id: visitId, clinicId },
       include: {
@@ -621,4 +739,4 @@ export async function getVisitById(visitId: string, _unsafeClinicId?: string) {
     if (error.name === "AuthorizationError") return null
     return null
   }
-}
+}                        

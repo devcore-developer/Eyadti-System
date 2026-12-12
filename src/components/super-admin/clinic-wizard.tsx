@@ -1,7 +1,7 @@
 // src/components/super-admin/clinic-wizard.tsx
 "use client"
 
-// ✨ NEW (Task 2): معالج إنشاء عيادة كاملة من 8 خطوات.
+// ✨ NEW (Task 2): معالج إنشاء عيادة كاملة من 9 خطوات (بما فيها خطوة الميزات).
 // بيستخدم نفس الـ UI primitives الموجودة (Button/Input/Label/Card)
 // ونفس ألوان وتنسيقات السوبر أدمن، وبيبعت كل حاجة لسيرفر أكشن واحد
 // (createClinicComplete) اللي بيحط كل حاجة في transaction واحدة.
@@ -18,9 +18,10 @@ import { createClinicComplete } from "@/lib/actions/clinic-provisioning"
 import { cn } from "@/lib/utils"
 import {
   Building2, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus,
-  Loader2, MapPin, Plus, Settings2, ShieldCheck, Stethoscope, Trash2,
-  UserPlus, Users, ClipboardCheck,
+  Loader2, Lock, MapPin, Plus, Settings2, ShieldCheck, SlidersHorizontal,
+  Stethoscope, Trash2, UserPlus, Users, ClipboardCheck,
 } from "lucide-react"
+import { FEATURES, FEATURE_CATEGORIES, type FeatureCategory } from "@/lib/features/catalog"
 
 type PlanOption = { id: string; name: string; slug: string; monthlyPrice: number }
 
@@ -42,7 +43,8 @@ const STEPS = [
   { n: 5, label: "Receptionists", icon: UserPlus },
   { n: 6, label: "Branch", icon: MapPin },
   { n: 7, label: "Settings", icon: Settings2 },
-  { n: 8, label: "Review", icon: ClipboardCheck },
+  { n: 8, label: "Features", icon: SlidersHorizontal },
+  { n: 9, label: "Review", icon: ClipboardCheck },
 ]
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -52,6 +54,33 @@ const PAYMENT_WORKFLOWS = [
   { value: "PAY_AFTER_VISIT", label: "Pay After Visit" },
   { value: "SPLIT_PAYMENT", label: "Split Payment" },
 ]
+
+// ✨ TASK 2 (Part 4): كتالوج الميزات لخطوة 8 — كل غير الأساسي مفعّل افتراضيًا.
+// الاختيار بيتحول على السيرفر لـ overrides صريحة **فقط للفروقات** عن افتراضي الخطة:
+//   - ميزة متاحة في الخطة وسيبت ON    → بدون override (بتفضل بتابع الخطة مستقبلًا)
+//   - ميزة متاحة في الخطة واتشالت OFF → override صريح OFF (إيقاف قاطع)
+//   - ميزة مش في الخطة واتشت ON       → override صريح ON (تمكين فوق الخطة)
+//   - ميزة مش في الخطة واتشالت OFF    → بدون override (أصلًا مش مفعّلة)
+// الـ core features مش بتتبعت أصلًا — دايمًا مفعّلة (§14)، وإغلاق الاعتماديات
+// بيتنفذ على السيرفر (§21) فمش ممكن تطلع تركيبة مكسورة من الـ wizard.
+const NON_CORE_FEATURES = FEATURES.filter((f) => !f.isCore)
+const CORE_FEATURES = FEATURES.filter((f) => f.isCore)
+const FEATURE_CATEGORY_ORDER: FeatureCategory[] = [
+  "CORE_PATIENT_MANAGEMENT",
+  "CLINIC_OPERATIONS",
+  "DOCTOR_STAFF_MANAGEMENT",
+  "CLINICAL",
+  "FINANCIAL",
+  "LABORATORY",
+  "COMMUNICATION_INTEGRATIONS",
+  "MANAGEMENT_ADMINISTRATION",
+]
+
+function defaultFeatureSelection(): Record<string, boolean> {
+  const out: Record<string, boolean> = {}
+  for (const f of NON_CORE_FEATURES) out[f.key] = true
+  return out
+}
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const phoneRe = /^[+\d][\d\s\-()]{5,19}$/
@@ -118,6 +147,9 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
   const [enableNotifications, setEnableNotifications] = useState(true)
   const [workingHours, setWorkingHours] = useState<WorkingHour[]>(defaultWorkingHours())
 
+  // ── Step 8: Features (Task 2) ──
+  const [featureSelection, setFeatureSelection] = useState<Record<string, boolean>>(defaultFeatureSelection)
+
   const selectedPlan = plans.find((p) => p.id === planId)
 
   const slugHint = useMemo(() => slugifyHint(name), [name])
@@ -180,7 +212,7 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
   function goNext() {
     if (!validateStep(step)) return
     setSubmitError(null)
-    setStep((s) => Math.min(8, s + 1))
+    setStep((s) => Math.min(9, s + 1))
   }
 
   function goBack() {
@@ -249,6 +281,8 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
       },
       workingHours,
       assignAllStaffToPrimaryBranch: assignAllStaff,
+      // ✨ TASK 2 (Part 4): اختيار الميزات الأولي (غير الأساسي فقط — الأساسي دايمًا ON على السيرفر)
+      features: { ...featureSelection },
     }
   }
 
@@ -667,8 +701,77 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
             </div>
           )}
 
-          {/* ── STEP 8: Review ── */}
+          {/* ── STEP 8: Features (Task 2) ── */}
           {step === 8 && (
+            <div className="space-y-5 animate-fade">
+              <div className="p-4 rounded-xl bg-[#6B9CFF]/5 border border-[#6B9CFF]/20">
+                <p className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4 text-[#6B9CFF]" />
+                  Initial Feature Selection
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Tick what this clinic should start with. Features left ON simply follow the plan — only deviations are
+                  stored as explicit overrides (enabling something the plan doesn&apos;t include, or disabling something it
+                  does). Everything stays manageable later from the clinic&apos;s Feature Management page.
+                </p>
+              </div>
+
+              {FEATURE_CATEGORY_ORDER.map((cat) => {
+                const catFeatures = NON_CORE_FEATURES.filter((f) => f.category === cat)
+                if (catFeatures.length === 0) return null
+                const label = FEATURE_CATEGORIES[cat]
+                return (
+                  <div key={cat} className="space-y-2">
+                    <p className="text-xs font-bold text-foreground uppercase tracking-wider">
+                      {label.nameEn}
+                      <span className="text-muted-foreground normal-case font-medium" dir="rtl"> — {label.nameAr}</span>
+                    </p>
+                    {catFeatures.map((f) => (
+                      <div key={f.key} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-muted/30 border border-border/50">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-sm font-semibold text-foreground">{f.nameEn}</p>
+                            <span className="text-xs text-muted-foreground" dir="rtl">{f.nameAr}</span>
+                            {f.dependencies.length > 0 && (
+                              <span className="font-mono text-[10px] text-muted-foreground/70">
+                                depends: {f.dependencies.join(", ")}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-0.5">{f.descriptionEn}</p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-input mt-1 shrink-0"
+                          checked={featureSelection[f.key] ?? true}
+                          onChange={(e: ChangeEvent<HTMLInputElement>) => setFeatureSelection((prev) => ({ ...prev, [f.key]: e.target.checked }))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )
+              })}
+
+              <div className="p-4 rounded-xl bg-[#A78BFA]/5 border border-[#A78BFA]/20">
+                <p className="text-xs font-semibold text-[#A78BFA] flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5" /> Always on — mandatory platform capabilities
+                </p>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {CORE_FEATURES.map((f) => (
+                    <span key={f.key} className="text-[11px] px-2 py-1 rounded-md bg-background border border-border/50 text-muted-foreground">
+                      {f.nameEn}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-2">
+                  A feature stays off if any of its dependencies is off — the server enforces dependency closure automatically.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* ── STEP 9: Review ── */}
+          {step === 9 && (
             <div className="space-y-5 animate-fade">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="p-4 rounded-xl bg-muted/30 border border-border/50">
@@ -711,6 +814,14 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                     {currency} • {timezone} • {duration} min • {PAYMENT_WORKFLOWS.find((w) => w.value === paymentWorkflow)?.label}
                   </p>
                 </div>
+                {/* ✨ TASK 2 (Part 4): ملخص الميزات في الـ Review */}
+                <div className="p-4 rounded-xl bg-muted/30 border border-border/50 md:col-span-2">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Features</p>
+                  <p className="text-xs text-muted-foreground">
+                    {Object.values(featureSelection).filter(Boolean).length}/{NON_CORE_FEATURES.length} feature(s) selected —
+                    deviations from the plan defaults are stored as explicit overrides (visible in Feature Management).
+                  </p>
+                </div>
               </div>
 
               <p className="text-xs text-muted-foreground">
@@ -729,7 +840,7 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
               <ChevronLeft className="h-4 w-4 mr-1" /> Back
             </Button>
 
-            {step < 8 ? (
+            {step < 9 ? (
               <Button onClick={goNext} className="rounded-xl">
                 Next <ChevronRight className="h-4 w-4 ml-1" />
               </Button>

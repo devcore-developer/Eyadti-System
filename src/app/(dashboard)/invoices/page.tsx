@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth"
 import { requireFinancialAccess } from "@/lib/permissions"
+import { requireReceptionistPagePermission } from "@/lib/permissions/user-permissions" // ── TASK 3 ──
 import { prisma } from "@/lib/db"
 import { redirect } from "next/navigation"
 import Link from "next/link"
@@ -75,7 +76,19 @@ export default async function InvoicesPage({
 }: {
   searchParams: SearchParams
 }) {
-  const { clinicId, role } = await requireFinancialAccess()
+  // ── TASK 3 (spec §13.D/§21): front-desk financial access is permission-driven.
+  // requireFinancialAccess() hard-blocked EVERY Receptionist; now a Clinic ADMIN
+  // can grant invoices.view. SUPER_ADMIN/ADMIN unchanged; DOCTOR still blocked
+  // exactly as before (financial analytics routes keep requireFinancialAccess).
+  const __session = await auth()
+  if (!__session?.user) redirect("/login")
+  const __role = __session.user.role
+  if (!["SUPER_ADMIN", "ADMIN"].includes(__role)) {
+    if (__role !== "RECEPTIONIST") redirect("/dashboard")
+    await requireReceptionistPagePermission("invoices.view")
+  }
+  const clinicId = __session.user.clinicId
+  const role = __role
 
   // ── Plan-based feature gating for financial analytics ──
   const subscription = await getSubscription(clinicId)

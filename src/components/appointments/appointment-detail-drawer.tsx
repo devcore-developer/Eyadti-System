@@ -63,8 +63,7 @@ type AppointmentData = {
     fullName: string
     phone?: string
     gender?: string
-    dateOfBirth?: Date
-  }
+    dateOfBirth?: Date | null;  }
   doctor: { id: string; name: string }
   visit?: { id: string; status: string; queueNumber?: number | null } | null
 }
@@ -90,7 +89,7 @@ function formatDateTime(date: Date): string {
   }).format(new Date(date))
 }
 
-function formatDOB(dob?: Date): string {
+function formatDOB(dob?: Date | null): string {
   if (!dob) return "N/A"
   return new Intl.DateTimeFormat("en-US", {
     year: "numeric",

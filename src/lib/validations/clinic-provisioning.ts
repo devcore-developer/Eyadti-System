@@ -99,6 +99,10 @@ export const clinicProvisioningSchema = z.object({
   workingHours: z.array(workingHourInputSchema).max(7).optional(),
   // تعيينات الفرع الأساسي (اختياري — لو فاضية بنعيّن الكل على الفرع الأساسي)
   assignAllStaffToPrimaryBranch: z.boolean().default(true),
+  // ✨ TASK 2 (Part 4): اختيار الميزات الابتدائي (اختياري — featureKey → enabled).
+  // مفيش ميزات core هنا (بتترفض على السيرفر)، ولو مش مبعوت خالص العيادة بتشتغل
+  // بافتراضي الخطة بالكامل بدون أي override.
+  features: z.record(z.string(), z.boolean()).optional(),
 })
 
 export type ClinicProvisioningInput = z.infer<typeof clinicProvisioningSchema>

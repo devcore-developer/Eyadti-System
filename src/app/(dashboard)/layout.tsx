@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth"
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { Sidebar } from "@/components/dashboard/sidebar"
+import { ClinicBrandLogo } from "@/components/dashboard/clinic-brand-logo" // ✨ TASK 4 (§25)
 import { MobileNav } from "@/components/dashboard/mobile-nav"
 import { NotificationBell } from "@/components/notifications/notification-bell"
 import { CommandPalette } from "@/components/dashboard/command-palette"
@@ -13,6 +14,8 @@ import { SubscriptionGuard } from "@/components/billing/subscription-guard"
 import { cn } from "@/lib/utils"
 import { getSupportModeClinicData } from "@/lib/actions/super-admin"
 import { getFeatureAccess } from "@/lib/services/feature-gate"
+// ── TASK 3: effective receptionist permission keys for the sidebar ──
+import { getEffectiveUserPermissionList } from "@/lib/permissions/user-permissions"
 // ✅ استيراد SessionProvider
 import { SessionProvider } from "next-auth/react"
 
@@ -58,6 +61,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
   }
   // ──────────────────────────────────
 
+  // ── TASK 3 (spec §22): load the effective permission keys of the receptionist
+  // account so the sidebar reflects the individual configuration. Null for every
+  // other role — their navigation is untouched.
+  const receptionistPermissions =
+    session.user.role === "RECEPTIONIST" && session.user.id
+      ? await getEffectiveUserPermissionList(session.user.id)
+      : null
+
   if (!isSupportMode && !isSuperAdmin && subscription?.status === "SUSPENDED") {
     redirect("/suspended")
   }
@@ -79,6 +90,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
     : null
 
   const selectedBranch = branches.find(b => b.id === selectedBranchId)
+
+  // ✨ TASK 4 (§25): لوجو العيادة من إعدادات البراندنج بتاع نفس العيادة فقط —
+  // Clinic A عمرها ما تشوف لوجو Clinic B (§30). السوبر أدمن من غير عيادة
+  // أو من غير لوجو → fallback لوجو Nexora الحالي (البراندنج العالمي مش بيتأثر).
+  const clinicBranding = session.user.clinicId
+    ? await prisma.clinicSettings.findUnique({
+        where: { clinicId: session.user.clinicId },
+        select: { logoUrl: true },
+      })
+    : null
+  const clinicLogoUrl = clinicBranding?.logoUrl || null
 
   return (
     // ✅ لف الكود بـ SessionProvider
@@ -105,7 +127,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         
         {/* ── Desktop Sidebar ── */}
         <div className="hidden lg:flex print:hidden">
-          <Sidebar user={session.user} branches={branches} selectedBranchId={selectedBranchId} features={features} />
+          <Sidebar user={session.user} branches={branches} selectedBranchId={selectedBranchId} features={features} permissions={receptionistPermissions} clinicLogoUrl={clinicLogoUrl} />
         </div>
         
         <div className="flex flex-1 flex-col overflow-hidden min-w-0 print:overflow-visible">
@@ -113,11 +135,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
           {/* ── Mobile Top Navbar ── */}
           <header className="lg:hidden print:hidden sticky top-0 z-40 h-16 border-b border-gray-200 dark:border-white/[0.06] bg-white dark:bg-[#17212F] px-4 flex items-center">
             <MobileNav clinicName={clinic?.name || "Nexora Clinic"}>
-              <Sidebar user={session.user} branches={branches} selectedBranchId={selectedBranchId} isMobile features={features} />
+              <Sidebar user={session.user} branches={branches} selectedBranchId={selectedBranchId} isMobile features={features} permissions={receptionistPermissions} clinicLogoUrl={clinicLogoUrl} />
             </MobileNav>
             
             <div className="flex items-center gap-2 ms-3 min-w-0">
-              <img src="/dashboard-logo.png" alt="Nexora" className="h-[22px] w-[22px] object-contain shrink-0" />
+              <ClinicBrandLogo logoUrl={clinicLogoUrl} boxClass="h-[22px] w-[22px]" />
               <h1 className="text-[16px] font-semibold text-gray-900 dark:text-white truncate">{clinic?.name || "Nexora Clinic"}</h1>
             </div>
 
@@ -183,4 +205,4 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </div>
     </SessionProvider>
   )
-}
+}        

@@ -2,6 +2,8 @@ import { prisma } from "@/lib/db"
 import { auth } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import { UserForm } from "@/components/admin/user-form"
+// ── Task 3: pass the ADMIN+DOCTOR capability and clinic feature map to the form
+import { getFeatureAccess } from "@/lib/services/feature-gate"
 
 interface EditUserPageProps {
   params: Promise<{ id: string }>
@@ -22,7 +24,7 @@ export default async function EditUserPage({ params }: EditUserPageProps) {
     redirect("/admin/users")
   }
 
-  const [user, branches] = await Promise.all([
+  const [user, branches, clinicFeatures] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
       select: {
@@ -33,6 +35,7 @@ export default async function EditUserPage({ params }: EditUserPageProps) {
         image: true,
         specialty: true,
         degree: true,
+        isDoctor: true, // ── Task 3 Part 2: ADMIN + DOCTOR checkbox state ──
         userBranches: { 
           select: { branchId: true } 
         }
@@ -43,6 +46,10 @@ export default async function EditUserPage({ params }: EditUserPageProps) {
       select: { id: true, name: true, code: true },
       orderBy: { name: "asc" },
     }),
+    // ── Task 3 Part 3: bounds the Receptionist permission selector ──
+    session.user.clinicId
+      ? (getFeatureAccess(session.user.clinicId) as Promise<Record<string, boolean>>)
+      : Promise.resolve({} as Record<string, boolean>),
   ])
 
   if (!user) redirect("/admin/users")
@@ -74,10 +81,12 @@ export default async function EditUserPage({ params }: EditUserPageProps) {
             image: user.image,
             specialty: user.specialty,
             degree: user.degree,
+            isDoctor: user.isDoctor, // ── Task 3 Part 2 ──
           }}
           branches={branches} 
           userBranchIds={branchIds}
           readOnlyRole={!isAdmin}
+          clinicFeatures={clinicFeatures}
         />
       </div>
     </div>

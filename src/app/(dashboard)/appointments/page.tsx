@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/db"
 import { redirect } from "next/navigation"
+import { requireReceptionistPagePermission } from "@/lib/permissions/user-permissions" // ── TASK 3 ──
 import Link from "next/link"
 import { AppointmentTable } from "@/components/appointments/appointment-table"
 import { AppointmentFilters } from "@/components/appointments/appointment-filters"
@@ -29,6 +30,7 @@ export default async function AppointmentsPage({
   const session = await auth()
   if (!session?.user) redirect("/login")
   if (!["SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST"].includes(session.user.role)) redirect("/dashboard")
+  await requireReceptionistPagePermission("appointments.view") // ── TASK 3 (spec §21) ──
 
   const params = await searchParams
   const page = Math.max(1, Number(params.page) || 1)

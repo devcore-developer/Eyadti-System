@@ -4,13 +4,14 @@ import { useState, useTransition, useEffect } from "react"
 import { createUnifiedAppointment } from "@/actions/unified-appointment"
 import { searchPatients } from "@/lib/actions/patients"
 import { PreVisitPaymentDialog } from "@/components/appointments/pre-visit-payment-dialog"
+import { VisitTypePriceFields } from "@/components/reception/visit-type-price-fields"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { toast } from "sonner"
-import { Plus, Search, UserPlus, X } from "lucide-react"
+import { Plus, Search, UserPlus, X, Zap } from "lucide-react"
 import { useDebounce } from "@/hooks/use-debounce"
 
 type DoctorOption = { id: string; name: string }
@@ -34,6 +35,14 @@ export function UnifiedAppointmentDrawer({ doctors, clinicId, preselectedPatient
   const [selectedPatient, setSelectedPatient] = useState<PatientOption | null>(null)
   const [isNewPatient, setIsNewPatient] = useState(false)
   const debouncedSearch = useDebounce(searchQuery, 300)
+
+  // ── TASK 5 (§23/§31): the booking type drives the form. ──
+  // WALK_IN / EMERGENCY → NO scheduled-time field: the arrival time is recorded
+  // automatically server-side and the patient enters the Waiting Room right away.
+  // SCHEDULED → date & time are required for planning; the patient joins the
+  // Waiting Room only when they arrive and get checked in.
+  const [appointmentType, setAppointmentType] = useState<string>(preselectedType || "SCHEDULED")
+  const isImmediate = appointmentType === "WALK_IN" || appointmentType === "EMERGENCY"
 
   // ═══ Payment Dialog State ═══
   const [showPaymentDialog, setShowPaymentDialog] = useState(false)
@@ -65,6 +74,7 @@ export function UnifiedAppointmentDrawer({ doctors, clinicId, preselectedPatient
     setSelectedPatient(null)
     setIsNewPatient(false)
     setSearchQuery("")
+    setAppointmentType(preselectedType || "SCHEDULED")
   }
 
   // ═══ Handle payment dialog close ═══
@@ -92,6 +102,9 @@ export function UnifiedAppointmentDrawer({ doctors, clinicId, preselectedPatient
       toast.error("Please select a patient or create a new one")
       return
     }
+
+    // ── TASK 5 (§23): walk-ins/emergencies never send a scheduled slot ──
+    if (isImmediate) formData.delete("dateTime")
 
     startTransition(async () => {
       const result = await createUnifiedAppointment(formData)
@@ -204,9 +217,15 @@ export function UnifiedAppointmentDrawer({ doctors, clinicId, preselectedPatient
 
                 <div>
                   <Label>Appointment Type *</Label>
-                  <select name="appointmentType" required defaultValue={preselectedType || "SCHEDULED"} className={nativeSelectClasses}>
+                  <select
+                    name="appointmentType"
+                    required
+                    value={appointmentType}
+                    onChange={(e) => setAppointmentType(e.target.value)}
+                    className={nativeSelectClasses}
+                  >
                     <option value="SCHEDULED">📅 Scheduled (Book & Wait)</option>
-                    <option value="WALK_IN">🚶 Walk-In (Auto Check-in)</option>
+                    <option value="WALK_IN">🚶 Walk-In (Arrive Now)</option>
                     <option value="EMERGENCY">🚨 Emergency (Priority Queue)</option>
                   </select>
                 </div>
@@ -219,10 +238,27 @@ export function UnifiedAppointmentDrawer({ doctors, clinicId, preselectedPatient
                   </select>
                 </div>
 
-                <div>
-                  <Label>Date & Time *</Label>
-                  <Input name="dateTime" type="datetime-local" required />
-                </div>
+                {/* ── TASK 5 (§23/§31): scheduled-time field ONLY for SCHEDULED ── */}
+                {!isImmediate && (
+                  <div>
+                    <Label>Date & Time *</Label>
+                    <Input name="dateTime" type="datetime-local" required />
+                  </div>
+                )}
+
+                {isImmediate && (
+                  <div className="flex items-start gap-2 rounded-lg border border-teal-200 dark:border-teal-800/50 bg-teal-50 dark:bg-teal-950/30 p-3">
+                    <Zap className="h-4 w-4 text-teal-600 mt-0.5 shrink-0" />
+                    <p className="text-xs text-teal-800 dark:text-teal-300">
+                      No appointment time needed — the patient is registered with the actual arrival time and enters the Waiting Room immediately{appointmentType === "WALK_IN" ? ", in arrival order." : " with priority."}
+                    </p>
+                  </div>
+                )}
+
+                {/* ── TASK 5 (§17.4): visit type + configured price (same fields
+                    as the reception visit flow; optional — clinics without a
+                    visit-type catalog see the legacy free-text fallback) ── */}
+                <VisitTypePriceFields />
 
                 <div>
                   <Label>Notes</Label>
@@ -241,7 +277,7 @@ export function UnifiedAppointmentDrawer({ doctors, clinicId, preselectedPatient
                 disabled={isPending}
                 className="w-full h-12 text-base bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-md"
               >
-                {isPending ? "Processing..." : "Confirm & Proceed"}
+                {isPending ? "Processing..." : isImmediate ? "Register & Add to Waiting Room" : "Confirm & Proceed"}
               </Button>
             </div>
           )}

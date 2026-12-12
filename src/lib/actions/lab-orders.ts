@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { hasUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
 import { revalidatePath } from "next/cache";
 import { ActionResult } from "@/types";
 import { labOrderSchema, sampleRejectionSchema } from "@/lib/validations/lab-order";
@@ -14,6 +15,10 @@ import { labOrderSchema, sampleRejectionSchema } from "@/lib/validations/lab-ord
 export async function createLabWalkInPatient(data: { fullName: string; phone: string; gender?: string; dateOfBirth?: string }): Promise<ActionResult<{ id: string; fullName: string }>> {
   const session = await auth();
   if (!session?.user?.clinicId) return { success: false, error: "Unauthorized" };
+  // ── TASK 3 (spec §20/§21): granular receptionist permission layer ──
+  if (session.user.role === "RECEPTIONIST" && !(await hasUserPermission(session.user.id, "laboratory.orders_create"))) {
+    return { success: false, error: "You do not have permission to manage lab orders." }
+  }
 
   try {
     // 1. بناء كائن البيانات الأساسي
@@ -43,6 +48,10 @@ export async function createLabWalkInPatient(data: { fullName: string; phone: st
 export async function searchPatientsForLab(query: string) {
   const session = await auth();
   if (!session?.user?.clinicId || !query) return [];
+  // ── TASK 3 (spec §20/§21): granular receptionist permission layer ──
+  if (session.user.role === "RECEPTIONIST" && !(await hasUserPermission(session.user.id, "laboratory.orders_create"))) {
+    return []
+  }
 
   return prisma.patient.findMany({
     where: { 
@@ -65,6 +74,10 @@ export async function searchPatientsForLab(query: string) {
 export async function createLabOrder(data: any): Promise<ActionResult> {
   const session = await auth();
   if (!session?.user?.clinicId) return { success: false, error: "Unauthorized" };
+  // ── TASK 3 (spec §20/§21): granular receptionist permission layer ──
+  if (session.user.role === "RECEPTIONIST" && !(await hasUserPermission(session.user.id, "laboratory.orders_create"))) {
+    return { success: false, error: "You do not have permission to create lab orders." }
+  }
 
   const parsed = labOrderSchema.safeParse(data);
   if (!parsed.success) return { success: false, error: parsed.error.issues[0].message };
@@ -168,6 +181,10 @@ export async function createLabOrder(data: any): Promise<ActionResult> {
 export async function getLabOrders({ search = "", status = "ALL" }: { search?: string; status?: string }) {
   const session = await auth();
   if (!session?.user?.clinicId) return [];
+  // ── TASK 3 (spec §20/§21): granular receptionist permission layer ──
+  if (session.user.role === "RECEPTIONIST" && !(await hasUserPermission(session.user.id, "laboratory.view"))) {
+    return []
+  }
 
   return prisma.labOrder.findMany({
     where: {
@@ -196,6 +213,10 @@ export async function getLabOrders({ search = "", status = "ALL" }: { search?: s
 export async function getLabOrderById(orderId: string) {
   const session = await auth();
   if (!session?.user?.clinicId) return null;
+  // ── TASK 3 (spec §20/§21): granular receptionist permission layer ──
+  if (session.user.role === "RECEPTIONIST" && !(await hasUserPermission(session.user.id, "laboratory.view"))) {
+    return null
+  }
 
   const order = await prisma.labOrder.findFirst({
     where: { id: orderId, clinicId: session.user.clinicId },

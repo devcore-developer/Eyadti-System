@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation"
+import { requireReceptionistPagePermission } from "@/lib/permissions/user-permissions" // ── TASK 3 ──
 import { Globe } from "lucide-react"
 import { OnlineBookingsClient } from "./online-bookings-client"
 import { FeatureGate } from "@/components/billing/feature-gate"
@@ -14,6 +15,7 @@ export const dynamic = "force-dynamic"
 export default async function OnlineBookingsPage() {
   const session = await auth()
   if (!session?.user) redirect("/login")
+  await requireReceptionistPagePermission("online_booking.view") // ── TASK 3 (spec §21) ──
   
   if (!["SUPER_ADMIN", "ADMIN", "RECONNECTED", "RECEPTIONIST"].includes(session.user.role)) {
     redirect("/dashboard")

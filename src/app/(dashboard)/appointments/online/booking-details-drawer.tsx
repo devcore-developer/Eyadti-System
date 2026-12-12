@@ -22,7 +22,7 @@ type Booking = {
   status: string
   createdAt: Date
   branchId: string | null
-  patient: { fullName: string; phone: string; gender: string; dateOfBirth: Date; id: string }
+  patient: { fullName: string; phone: string; gender: string; dateOfBirth: Date | null; id: string }
   doctor: { name: string; image?: string | null; specialty?: string | null }
   appointment: {
     dateTime: Date | null
@@ -43,7 +43,8 @@ const statusConfig: Record<string, { label: string; bg: string; text: string; bo
   NO_SHOW:    { label: "No Show",     bg: "bg-red-50",      text: "text-red-700",      border: "border-red-200",      dot: "bg-red-500" },
 }
 
-function calcAge(dob: Date): number {
+function calcAge(dob: Date | null): number | null {
+  if (!dob) return null
   const today = new Date()
   const b = new Date(dob)
   let age = today.getFullYear() - b.getFullYear()
@@ -227,7 +228,14 @@ export function BookingDetailsDrawer({
               <InfoRow label="Phone" value={booking.patient.phone} />
               <div className="flex gap-6">
                 <InfoRow label="Gender" value={booking.patient.gender} />
-                <InfoRow label="Age" value={`${calcAge(booking.patient.dateOfBirth)} years`} />
+                <InfoRow
+                  label="Age"
+                  value={
+                    booking.patient.dateOfBirth
+                      ? `${calcAge(booking.patient.dateOfBirth)} years`
+                      : "Not provided"
+                  }
+                />
               </div>
             </div>
           </section>

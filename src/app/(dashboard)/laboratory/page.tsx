@@ -1,9 +1,17 @@
 import { getLabDashboardStats } from "@/lib/actions/lab-analytics";
+import { requireReceptionistPagePermission } from "@/lib/permissions/user-permissions" // ── TASK 3 ──
+import { auth } from "@/lib/auth"; // ── TASK 3 ──
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FlaskConical, TestTube, FileCheck, ClipboardList, Receipt, FileText, Settings, Users, BarChart3 } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation"; // ── TASK 3 hotfix ──
 
 export default async function LaboratoryDashboardPage() {
+  // ── TASK 3 (spec §21): the lab dashboard page had no session check at all;
+  // unauthenticated calls are now rejected and Receptionists need laboratory.view.
+  const __session = await auth();
+  if (!__session?.user) redirect("/login");
+  await requireReceptionistPagePermission("laboratory.view");
   const stats = await getLabDashboardStats();
 
   const cards = [

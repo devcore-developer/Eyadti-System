@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { SidebarNav } from "./sidebar-nav"
+import { ClinicBrandLogo } from "@/components/dashboard/clinic-brand-logo" // ✨ TASK 4 (§25)
 import { BranchSwitcher } from "@/components/branch/branch-switcher"
 import { cn } from "@/lib/utils"
 import Link from "next/link"
@@ -20,12 +21,16 @@ export function Sidebar({
   branches, 
   selectedBranchId,
   features,
+  permissions,
+  clinicLogoUrl,
   isMobile = false 
 }: { 
   user?: UserData;
   branches: Branch[];
   selectedBranchId: string | null;
   features?: Record<string, boolean>;
+  permissions?: string[] | null; // ── TASK 3: effective receptionist permission keys ──
+  clinicLogoUrl?: string | null; // ── TASK 4 (§25): لوجو العيادة (fallback = لوجو Nexora) ──
   isMobile?: boolean;
 }) {
   const userRole = user?.role || ""
@@ -43,11 +48,9 @@ export function Sidebar({
       {!isMobile && (
         <div className="flex items-center px-6 h-16 border-b border-gray-200/60 dark:border-white/[0.06]">
           <Link href="/dashboard" className="flex items-center gap-1">
-            <img 
-              src="/dashboard-logo.png" 
-              alt="Nexora" 
-              className="h-10 w-10 object-contain"
-            />
+            {/* ✨ TASK 4 (§25): لوجو العيادة إن وجد — object-contain مفيش تمدد،
+                ومفيش لوجو → fallback لوجو Nexora بنفس الأبعاد (السايدبار ثابت) */}
+            <ClinicBrandLogo logoUrl={clinicLogoUrl} boxClass="h-10 w-10" />
             <span 
               className="text-[20px] font-bold tracking-[-0.02em] text-[#111827] dark:text-white leading-none"
               style={{ fontFamily: "'Inter', 'Geist', 'Manrope', system-ui, sans-serif" }}
@@ -65,7 +68,7 @@ export function Sidebar({
       )}
 
       <div className="flex-1 overflow-y-auto min-h-0 px-2.5 py-2 overscroll-contain hide-scrollbar">
-        <SidebarNav userRole={userRole} features={features} />
+        <SidebarNav userRole={userRole} features={features} permissions={permissions} />
       </div>
 
       <div className="mt-auto border-t border-gray-200/60 dark:border-white/[0.06] p-3">

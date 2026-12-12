@@ -15,6 +15,7 @@ import { PatientHistorySection } from "@/components/patients/patient-history-sec
 import { PatientTabs } from "@/components/patients/patient-tabs"
 import { hasFeature } from "@/lib/services/feature-gate"
 import { PatientLabHistory } from "@/components/patients/patient-lab-history"
+import { ExportMedicalReportButton } from "@/components/patients/export-medical-report-button" // ── TASK 5 ──
 
 export default async function PatientDetailPage({ params }: { params: Promise<{ id: string }> }) {
   let session
@@ -122,6 +123,10 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
           <Link href={`/patients/${patient.id}/attachments`} className="sm:inline-flex items-center justify-center gap-2 rounded-xl bg-white dark:bg-[#223247] border border-dashed px-5 py-2.5 text-sm font-medium text-muted-foreground hover:text-[#5BC0BE] transition-all">
             <Upload className="h-4 w-4" /> Upload File
           </Link>
+        )}
+        {/* ── TASK 5 · PART 1: comprehensive clinical Medical Report (no financial data) ── */}
+        {canViewMedical && (
+          <ExportMedicalReportButton patientId={patient.id} patientName={patient.fullName} />
         )}
         <div className="flex-1 hidden sm:block"></div>
         <div className="flex gap-2 justify-end">

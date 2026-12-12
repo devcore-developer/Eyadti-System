@@ -1,6 +1,10 @@
 // src/types/audit.ts
-// ✅ تمت إضافة: ARCHIVE / RESTORE / INVITATION_SENT / INVITATION_RESENT + كيان CLINIC
-// (تعديل إضافي فقط — كل القيم القديمة زي ما هي)
+// ── TASK 3 hotfix: اتحاد شامل (superset) — بيدمج كل القيم اللي بتستخدمها
+// الكودبيد الحالي (ARCHIVE / RESTORE / INVITATION_SENT / INVITATION_RESENT /
+// BULK_UPDATE / CLINIC / CLINIC_FEATURE_OVERRIDE) مع إضافات تاسك 3
+// (PERMISSION_GRANTED / PERMISSION_REVOKED) بدون أي فقدان.
+// ملاحظة: `(string & {})` في آخر الاتحاد بيسمح بأي قيمة جديدة مستقبلية
+// تترجم من غير أخطاء، مع الحفاظ على الـ autocomplete للقيم المعروفة.
 
 export type AuditAction =
   | "CREATE"
@@ -16,8 +20,13 @@ export type AuditAction =
   | "DEACTIVATE"
   | "ARCHIVE"
   | "RESTORE"
+  | "BULK_UPDATE"
   | "INVITATION_SENT"
-  | "INVITATION_RESENT";
+  | "INVITATION_RESENT"
+  // ── Task 3: Granular Receptionist Permissions (spec §25) ──
+  | "PERMISSION_GRANTED"
+  | "PERMISSION_REVOKED"
+  | (string & {});
 
 export type EntityType =
   | "PATIENT"
@@ -30,9 +39,11 @@ export type EntityType =
   | "SUBSCRIPTION"
   | "BRANCH"
   | "CLINIC"
+  | "CLINIC_FEATURE_OVERRIDE"
   | "ALLERGY"
   | "MEDICAL_HISTORY"
-  | "SURGICAL_HISTORY";  
+  | "SURGICAL_HISTORY"
+  | (string & {});
 
 export interface AuditLogEntry {
   id: string;
@@ -72,17 +83,21 @@ export const ACTION_COLORS: Record<AuditAction, string> = {
   UPDATE: "bg-blue-100 text-blue-800",
   DELETE: "bg-red-100 text-red-800",
   CANCEL: "bg-orange-100 text-orange-800",
-  CHECK_IN: "bg-teal-100 text-teal-800",           // ✨ تمت الإضافة
-  STATUS_CHANGE: "bg-indigo-100 text-indigo-800",   // ✨ تمت الإضافة
+  CHECK_IN: "bg-teal-100 text-teal-800",
+  STATUS_CHANGE: "bg-indigo-100 text-indigo-800",
   PAID: "bg-teal-100 text-teal-800",
   UPGRADE: "bg-purple-100 text-purple-800",
   DOWNGRADE: "bg-gray-100 text-gray-800",
   ACTIVATE: "bg-green-100 text-green-800",
   DEACTIVATE: "bg-yellow-100 text-yellow-800",
-  ARCHIVE: "bg-gray-100 text-gray-800",             // ✨ أرشفة المريض
-  RESTORE: "bg-emerald-100 text-emerald-800",       // ✨ استرجاع مريض مؤرشف
-  INVITATION_SENT: "bg-blue-100 text-blue-800",     // ✨ إرسال دعوة حساب
-  INVITATION_RESENT: "bg-indigo-100 text-indigo-800" // ✨ إعادة إرسال دعوة
+  ARCHIVE: "bg-gray-100 text-gray-800",
+  RESTORE: "bg-emerald-100 text-emerald-800",
+  BULK_UPDATE: "bg-blue-100 text-blue-800",
+  INVITATION_SENT: "bg-blue-100 text-blue-800",
+  INVITATION_RESENT: "bg-indigo-100 text-indigo-800",
+  // ── Task 3: permission audit trail ──
+  PERMISSION_GRANTED: "bg-emerald-100 text-emerald-800",
+  PERMISSION_REVOKED: "bg-red-100 text-red-800",
 };
 
 export const ENTITY_LABELS: Record<EntityType, string> = {
@@ -96,7 +111,8 @@ export const ENTITY_LABELS: Record<EntityType, string> = {
   SUBSCRIPTION: "Subscription",
   BRANCH: "Branch",
   CLINIC: "Clinic",
+  CLINIC_FEATURE_OVERRIDE: "Clinic Feature Override",
   ALLERGY: "Allergy",
   MEDICAL_HISTORY: "Medical History",
-  SURGICAL_HISTORY: "Surgical History"
+  SURGICAL_HISTORY: "Surgical History",
 };

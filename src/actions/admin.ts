@@ -1,15 +1,23 @@
-// src/actions/admin.ts - استبدل دالة createUser بالكامل
+// src/actions/admin.ts - Task 3: role-aware user creation + receptionist permissions
 
 "use server"
 
 import { prisma } from "@/lib/db"
 import { requireRole, requireSelfEdit, AuthenticationError, AuthorizationError } from "@/lib/permissions"
-import { createUserSchema, updateUserSchema, updateClinicSchema } from "@/lib/validations/admin"
+import {
+  createUserSchemaWithRoleRules,
+  updateUserSchemaWithRoleRules,
+  updateClinicSchema,
+} from "@/lib/validations/admin"
 import type { ActionResult } from "@/types"
 import { hashPassword } from "@/lib/password"
 import { revalidatePath } from "next/cache"
 import { Role } from "@prisma/client"
 import { enforceUsageLimit } from "@/lib/services/usage-limits"
+// ── Task 3 Part 2/3 ──
+import { auditLog } from "@/lib/services/audit"
+import { writeUserPermissions } from "@/lib/services/user-permissions-write"
+import { invalidateUserPermissions } from "@/lib/permissions/user-permissions"
 
 function handleAuthError(error: unknown): ActionResult {
   if (error instanceof AuthenticationError) return { success: false, error: error.message }
@@ -31,9 +39,26 @@ export async function createUser(formData: FormData): Promise<ActionResult> {
       specialty: (formData.get("specialty") as string) || "",
       degree: (formData.get("degree") as string) || "",
       branchIds: formData.getAll("branchIds") as string[],
+      // ── Task 3 Part 2 ──
+      isDoctor: formData.get("isDoctor") === "true",
+      permissions: safeParsePermissions(formData.get("permissions")),
     }
 
-    const validated = createUserSchema.safeParse(raw)
+    // ── Task 3 Part 2 (spec §9): the server interprets the role — never the client.
+    // Doctor-specific fields are stripped for RECEPTIONIST before validation, so
+    // stale/tampered client payloads can never create a doctor-like account.
+    if (raw.role === Role.RECEPTIONIST) {
+      raw.image = ""
+      raw.specialty = ""
+      raw.degree = ""
+      raw.isDoctor = false
+    }
+    // isDoctor (ADMIN + DOCTOR capability) is only meaningful for ADMIN.
+    if (raw.role !== Role.ADMIN) {
+      raw.isDoctor = false
+    }
+
+    const validated = createUserSchemaWithRoleRules.safeParse(raw)
     if (!validated.success) {
       return {
         success: false,
@@ -65,6 +90,16 @@ export async function createUser(formData: FormData): Promise<ActionResult> {
     const hashedPassword = await hashPassword(validated.data.password)
 
     const isAdminRole = validated.data.role === Role.ADMIN
+    // Task 3 Part 2: ADMIN stays ADMIN with the optional doctor capability flag;
+    // the user is NOT re-roled to DOCTOR (Task 2 §5 Option A preserved).
+    const isDoctorCapability = isAdminRole && validated.data.isDoctor === true
+    const isReceptionist = validated.data.role === Role.RECEPTIONIST
+    const customPermissions =
+      isReceptionist && validated.data.permissions?.mode === "CUSTOM"
+        ? (validated.data.permissions.grantedKeys ?? [])
+        : null
+
+    let createdUserId = ""
 
     await prisma.$transaction(async (tx) => {
       const newUser = await tx.user.create({
@@ -78,8 +113,11 @@ export async function createUser(formData: FormData): Promise<ActionResult> {
           specialty: validated.data.specialty || null,
           degree: validated.data.degree || null,
           allBranchAccess: isAdminRole,
+          // ── Task 3 Part 2: ADMIN + DOCTOR capability (existing Task 2 flag) ──
+          isDoctor: isDoctorCapability,
         },
       })
+      createdUserId = newUser.id
 
       if (!isAdminRole && validated.data.branchIds && validated.data.branchIds.length > 0) {
         const validBranches = await tx.branch.findMany({
@@ -105,7 +143,40 @@ export async function createUser(formData: FormData): Promise<ActionResult> {
           })
         }
       }
+
+      // ── Task 3 Part 3 (spec §12): initial Receptionist permissions, same
+      // transaction as the account so the account is never created without
+      // its (possibly restricted) permission profile.
+      if (customPermissions && session.userId) {
+        await writeUserPermissions(
+          newUser.id,
+          "CUSTOM",
+          customPermissions,
+          session.userId,
+          tx
+        )
+      }
     })
+
+    // ── Task 3 Part 3 (spec §25): audit account creation + initial permissions.
+    await auditLog({
+      clinicId: session.clinicId,
+      userId: session.userId,
+      action: "CREATE",
+      entityType: "USER",
+      entityId: createdUserId,
+      newValues: { email: validated.data.email, role: validated.data.role, isDoctor: isDoctorCapability },
+    })
+    if (customPermissions) {
+      await auditLog({
+        clinicId: session.clinicId,
+        userId: session.userId,
+        action: "PERMISSION_GRANTED",
+        entityType: "USER",
+        entityId: createdUserId,
+        newValues: { permissionKeys: customPermissions, mode: "CUSTOM", initial: true },
+      })
+    }
   } catch (error) {
     if ((error as any)?.name === "AuthenticationError" || (error as any)?.name === "AuthorizationError") {
       return handleAuthError(error)
@@ -119,6 +190,26 @@ export async function createUser(formData: FormData): Promise<ActionResult> {
 
   revalidatePath("/admin/users")
   return { success: true }
+}
+
+/** Parse the client permissions JSON without trusting its contents. */
+function safeParsePermissions(raw: FormDataEntryValue | null):
+  | { mode: "LEGACY" | "CUSTOM"; grantedKeys: string[] }
+  | undefined {
+  if (!raw || typeof raw !== "string" || raw.trim() === "") return undefined
+  try {
+    const parsed = JSON.parse(raw)
+    if (
+      parsed &&
+      (parsed.mode === "LEGACY" || parsed.mode === "CUSTOM") &&
+      Array.isArray(parsed.grantedKeys)
+    ) {
+      return { mode: parsed.mode, grantedKeys: parsed.grantedKeys.map(String) }
+    }
+  } catch {
+    // malformed payload → treated as absent; server decides by role
+  }
+  return undefined
 }
 
 // ─── Update User ──────────────────────────────────────────────────
@@ -160,9 +251,22 @@ export async function updateUser(userId: string, formData: FormData): Promise<Ac
       specialty: (formData.get("specialty") as string) || "",
       degree: (formData.get("degree") as string) || "",
       branchIds: formData.getAll("branchIds") as string[],
+      // ── Task 3 Part 2 ──
+      isDoctor: formData.get("isDoctor") === "true",
     }
 
-    const validated = updateUserSchema.safeParse(raw)
+    // ── Task 3 Part 2 (spec §9): server-side role interpretation on update too.
+    if (raw.role === Role.RECEPTIONIST) {
+      raw.image = ""
+      raw.specialty = ""
+      raw.degree = ""
+      raw.isDoctor = false
+    }
+    if (raw.role !== Role.ADMIN) {
+      raw.isDoctor = false
+    }
+
+    const validated = updateUserSchemaWithRoleRules.safeParse(raw)
     if (!validated.success) {
       return {
         success: false,
@@ -173,6 +277,7 @@ export async function updateUser(userId: string, formData: FormData): Promise<Ac
 
     const newRole = validated.data.role || existingUser.role
     const isNewRoleAdmin = newRole === Role.ADMIN
+    const isDoctorCapability = isNewRoleAdmin && validated.data.isDoctor === true
 
     const updateData: any = {
       name: validated.data.name,
@@ -181,6 +286,8 @@ export async function updateUser(userId: string, formData: FormData): Promise<Ac
       specialty: validated.data.specialty || null,
       degree: validated.data.degree || null,
       allBranchAccess: isNewRoleAdmin,
+      // ── Task 3 Part 2: keep the ADMIN + DOCTOR capability consistent ──
+      isDoctor: isDoctorCapability,
     }
 
     if (!isSelfEdit) {
@@ -191,11 +298,21 @@ export async function updateUser(userId: string, formData: FormData): Promise<Ac
       updateData.password = await hashPassword(validated.data.password)
     }
 
+    const roleChanged = !isSelfEdit && existingUser.role !== newRole
+
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
         data: updateData,
       })
+
+      // ── Task 3 Part 3: a user who is no longer a RECEPTIONIST must not keep
+      // a receptionist permission profile; role changes are audit-logged.
+      if (roleChanged && newRole !== Role.RECEPTIONIST) {
+        await tx.userPermission.deleteMany({ where: { profile: { userId } } })
+        await tx.userPermissionProfile.deleteMany({ where: { userId } })
+        invalidateUserPermissions(userId)
+      }
 
       if (!isSelfEdit && validated.data.branchIds) {
         if (newRole === Role.DOCTOR) {
@@ -237,6 +354,22 @@ export async function updateUser(userId: string, formData: FormData): Promise<Ac
         }
       }
     })
+
+    // ── Task 3 Part 3 (spec §25): audit account role change / disable-like events.
+    if (roleChanged) {
+      await auditLog({
+        clinicId: session.clinicId,
+        userId: session.userId,
+        action: "UPDATE",
+        entityType: "USER",
+        entityId: userId,
+        oldValues: { role: existingUser.role },
+        newValues: { role: newRole },
+      })
+    }
+    if (roleChanged || isDoctorCapability !== (existingUser as any).isDoctor) {
+      invalidateUserPermissions(userId)
+    }
   } catch (error) {
     if ((error as any)?.name === "AuthenticationError" || (error as any)?.name === "AuthorizationError") {
       return handleAuthError(error)

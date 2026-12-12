@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/db"
 import { requireRole, AuthenticationError, AuthorizationError } from "@/lib/permissions"
+import { requireUserPermission } from "@/lib/permissions/user-permissions" // ← TASK 3
 import { appointmentCreateSchema, appointmentUpdateSchema, changeAppointmentStatusSchema } from "@/lib/validations/appointment"
 import type { ActionResult } from "@/types"
 import { AppointmentStatus } from "@prisma/client"
@@ -47,6 +48,8 @@ async function validateClinicEntities(patientId: string, doctorId: string, clini
 export async function createAppointment(formData: FormData): Promise<ActionResult> {
   try {
     const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("appointments.create")
     const raw = {
       patientId: formData.get("patientId") as string,
       doctorId: formData.get("doctorId") as string,
@@ -114,7 +117,9 @@ export async function createAppointment(formData: FormData): Promise<ActionResul
 
 export async function updateAppointment(appointmentId: string, formData: FormData): Promise<ActionResult> {
   try {
-    const { clinicId, userId, role } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR")
+    const { clinicId, userId, role } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ── TASK 3: grantable per user; legacy receptionists lack it and stay blocked ──
+    await requireUserPermission("appointments.edit")
     const raw = {
       patientId: formData.get("patientId") as string,
       doctorId: formData.get("doctorId") as string,
@@ -166,7 +171,9 @@ export async function updateAppointment(appointmentId: string, formData: FormDat
 
 export async function changeAppointmentStatus(appointmentId: string, newStatus: AppointmentStatus): Promise<ActionResult> {
   try {
-    const { clinicId, userId, role } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR")
+    const { clinicId, userId, role } = await requireRole("SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("appointments.cancel")
     const validated = changeAppointmentStatusSchema.safeParse({ status: newStatus })
     if (!validated.success) return { success: false, error: "Invalid status" }
 
@@ -232,7 +239,9 @@ export async function changeAppointmentStatus(appointmentId: string, newStatus: 
 
 export async function deleteAppointment(appointmentId: string): Promise<ActionResult> {
   try {
-    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN")
+    const { clinicId, userId } = await requireRole("SUPER_ADMIN", "ADMIN", "RECEPTIONIST")
+    // ── TASK 3 ──
+    await requireUserPermission("appointments.delete")
     const existingAppointment = await prisma.appointment.findFirst({ where: { id: appointmentId, clinicId } })
     if (!existingAppointment) return { success: false, error: "Appointment not found" }
 
