@@ -1617,3 +1617,78 @@ model UserPermission {
   @@index([profileId])
   @@map("user_permissions")
 }
+// ═══════════════════════════════════════════════════════════════════
+// Doctor Onboarding Portal — SCHEMA ADDITION (append-only)
+// ═══════════════════════════════════════════════════════════════════
+// Append the block below to the END of your existing prisma/schema.prisma.
+// Do NOT replace schema.prisma — this file only ADDS new models/enum
+// and touches nothing else. Every field is additive; no destructive change.
+//
+// Note: provisionedClinicId / provisionedUserId / createdById are plain
+// String columns on purpose (no @relation) so this block can be appended
+// to ANY schema version without editing the User / Clinic models.
+// ═══════════════════════════════════════════════════════════════════
+
+// ── Doctor Onboarding Portal (public secure link) ─────────────
+
+enum DoctorOnboardingStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUBMITTED
+  SUBMITTED_INCOMPLETE
+  UNDER_REVIEW
+  APPROVED
+  ACTIVATED
+}
+
+model DoctorOnboardingRequest {
+  id           String @id @default(cuid())
+
+  // Who the link was created for (entered by Super Admin — all optional except name)
+  doctorName   String
+  contactEmail String?
+  contactPhone String?
+  specialty    String?
+  notes        String?
+
+  // Lifecycle: NOT_STARTED → IN_PROGRESS → (SUBMITTED | SUBMITTED_INCOMPLETE)
+  //   → UNDER_REVIEW → APPROVED → ACTIVATED
+  status       DoctorOnboardingStatus @default(NOT_STARTED)
+
+  // ── Security ────────────────────────────────────────────────
+  // The raw token lives ONLY in the shareable URL (/onboard/<raw>).
+  // The database stores its SHA-256 hash, never the raw value.
+  tokenHash        String    @unique
+  tokenExpiresAt   DateTime
+  revokedAt        DateTime?
+  lastAccessedAt   DateTime?
+  accessCount      Int       @default(0)
+
+  // ── Draft / submission payload (JSON, all sections optional) ──
+  draftData         Json?
+  missingSections   String[]  @default([])
+  completionPercent Int       @default(0)
+  currentStep       Int       @default(0)
+  maxStepReached    Int       @default(0)
+
+  // ── Submission & review ─────────────────────────────────────
+  submittedAt         DateTime?
+  isPartialSubmission Boolean   @default(false)
+  reviewedAt          DateTime?
+  reviewNotes         String?
+
+  // ── Provisioning linkage (TASK 3) ───────────────────────────
+  provisionedClinicId String?
+  provisionedUserId   String?
+  activatedAt         DateTime?
+
+  // Super Admin who created the request
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status])
+  @@index([createdById])
+  @@index([tokenExpiresAt])
+  @@map("doctor_onboarding_requests")
+}

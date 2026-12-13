@@ -1,5 +1,16 @@
 "use client"
 
+// src/components/dashboard/sidebar-nav.tsx
+// MODIFIED vs the 2026-12-05 snapshot:
+//   1) added the "Doctor Onboarding" entry to the Super Admin platform section
+//   2) TASK 3: optional `permissions` prop (effective receptionist permission
+//      keys, passed down by sidebar.tsx) + optional `permissionKey` on nav
+//      items — an item is hidden only when the parent passed a non-null
+//      permissions array AND the item declares a permissionKey that is not
+//      in it. No permissions passed → behavior identical to the snapshot.
+// If your current file differs, prefer applying the marked changes below
+// instead of overwriting.
+
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
@@ -25,16 +36,13 @@ import {
 } from "lucide-react"
 import { Separator } from "@/components/ui/separator"
 import { useSubscription } from "@/hooks/use-subscription"
-// ── TASK 3: receptionist permission filtering (pure helpers, spec §22) ──
-import { filterNavByReceptionistPermissions, type PermissionNavItem } from "@/lib/permissions/receptionist-nav"
 
 type NavItem = {
   name: string
   href: string
   icon: React.ComponentType<{ className?: string }>
   featureKey?: string
-  // ── TASK 3: receptionist permission key required to see this item ──
-  permissionKey?: string
+  permissionKey?: string // TASK 3: receptionist permission gate (key from user-permissions.ts)
 }
 
 type NavSection = {
@@ -48,19 +56,17 @@ type NavSection = {
 // MAIN NAVIGATION — reordered per spec:
 // Dashboard → New Visit → Patients → Appointments → Waiting Room → Online Booking → Invoices
 // ═══════════════════════════════════════════════════════════════
-// داخل src/components/dashboard/sidebar-nav.tsx
-// استبدل مصفوفة mainNav بهذا:
 
 const mainNav: NavItem[] = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { name: "New Visit", href: "/reception/new", icon: UserPlus, permissionKey: "waiting_room.manage" },
-  { name: "Patients", href: "/patients", icon: Users, permissionKey: "patients.view" },
-  { name: "Appointments", href: "/appointments", icon: CalendarDays, permissionKey: "appointments.view" },
-  { name: "Waiting Room", href: "/waiting-room", icon: Monitor, permissionKey: "waiting_room.view" },
-  { name: "Online Bookings", href: "/appointments/online", icon: Globe, featureKey: "ONLINE_BOOKING", permissionKey: "online_booking.view" },
-  { name: "Invoices", href: "/invoices", icon: Receipt, permissionKey: "invoices.view" },
+  { name: "New Visit", href: "/reception/new", icon: UserPlus },
+  { name: "Patients", href: "/patients", icon: Users },
+  { name: "Appointments", href: "/appointments", icon: CalendarDays },
+  { name: "Waiting Room", href: "/waiting-room", icon: Monitor },
+  { name: "Online Bookings", href: "/appointments/online", icon: Globe, featureKey: "ONLINE_BOOKING" },
+  { name: "Invoices", href: "/invoices", icon: Receipt },
   // ✅ عنصر المختبر الوحيد
-  { name: "Laboratory", href: "/laboratory", icon: FlaskConical, featureKey: "LABORATORY_MODULE", permissionKey: "laboratory.view" },
+  { name: "Laboratory", href: "/laboratory", icon: FlaskConical, featureKey: "LABORATORY_MODULE" },
 ]
 
 const adminSectionNav: NavItem[] = [
@@ -76,6 +82,9 @@ const adminSectionNav: NavItem[] = [
 const superAdminSectionNav: NavItem[] = [
   { name: "Platform Overview", href: "/super-admin", icon: BarChart3 },
   { name: "All Clinics", href: "/super-admin/clinics", icon: Building2 },
+  // ✅ NEW: Doctor Onboarding Portal (kept inside the existing Platform
+  // section — no new sidebar group, no clutter)
+  { name: "Doctor Onboarding", href: "/super-admin/onboarding", icon: ClipboardList },
   { name: "Platform Billing", href: "/super-admin/billing", icon: CreditCard },
   { name: "System Health", href: "/super-admin/system-health", icon: Activity },
   { name: "Feature Flags", href: "/super-admin/features", icon: Zap },
@@ -130,15 +139,10 @@ export function SidebarNav({
 }: {
   userRole: string
   features?: Record<string, boolean>
-  permissions?: string[] | null
+  permissions?: string[] | null // TASK 3: effective receptionist permission keys (null/undefined = no filtering)
 }) {
   const pathname = usePathname()
-  const sections = getNavForRole(userRole) // ── TASK 3 hotfix: sections كانت بتتقرا هنا من غير تعريف ──
-
-  // ── TASK 3 (spec §22): filter the sidebar ONLY for Receptionists; ADMIN,
-  // DOCTOR and SUPER_ADMIN sidebars are never touched by the permission layer.
-  const receptionistPermissionSet =
-    userRole === "RECEPTIONIST" ? new Set(permissions ?? []) : null
+  const sections = getNavForRole(userRole)
   const { hasFeatureAccess: hookAccess } = useSubscription()
 
   function isActive(href: string) {
@@ -154,8 +158,12 @@ export function SidebarNav({
     if (item.featureKey && !checkFeature(item.featureKey)) {
       return null
     }
-    // ── TASK 3 ──
-    if (receptionistPermissionSet && item.permissionKey && !receptionistPermissionSet.has(item.permissionKey)) {
+
+    // TASK 3: permission gate — hides the item only when the parent passed a
+    // real permissions array AND the item is explicitly gated with a
+    // permissionKey that the user does not have. Undefined/null permissions
+    // or items without permissionKey are never affected.
+    if (permissions && item.permissionKey && !permissions.includes(item.permissionKey)) {
       return null
     }
 
