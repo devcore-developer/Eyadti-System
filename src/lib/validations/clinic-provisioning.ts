@@ -1,9 +1,12 @@
 import { z } from "zod"
 
 // ═══════════════════════════════════════════════════════════════
-// ✨ NEW: Clinic Provisioning Schemas — التحقق من مدخلات معالج إنشاء
-// العيادة من السوبر أدمن (Task 2). كل الفحوصات تتنفذ server-side
-// قبل أي كتابة في الداتابيز.
+// ✨ MODIFIED (Manual Account Credentials fix — TASK 1):
+// Every account created by the Super Admin clinic wizard now REQUIRES an
+// initial password (the Super Admin hands the credentials over manually).
+// The password rule mirrors signupSchema (min 8 / max 128) from
+// src/lib/validations/auth.ts — no new password policy is introduced.
+// All checks still run server-side before any database write.
 // ═══════════════════════════════════════════════════════════════
 
 // نفس أنماط التليفون المستخدمة في المشروع (اختياري لكن لو موجود يكون سليم)
@@ -18,6 +21,12 @@ const optionalEmail = z
   .email("Invalid email")
   .optional()
   .or(z.literal(""))
+
+// ✨ NEW: نفس قاعدة الباسورد الموجودة في signupSchema (8–128 حرف)
+const passwordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(128, "Password must be at most 128 characters")
 
 export const clinicInfoSchema = z.object({
   name: z.string().min(2, "Clinic name is required").max(120),
@@ -39,6 +48,8 @@ export const clinicAdminSchema = z.object({
   fullName: z.string().min(2, "Administrator name is required").max(120),
   email: z.string().email("A valid email is required for the administrator"),
   phone: phoneSchema,
+  // ✨ TASK 1: السوبر أدمن بيحدد الباسورد المبدئي بنفسه — الحساب يقدر يسجل دخول فورًا
+  password: passwordSchema,
 })
 
 export const doctorInputSchema = z.object({
@@ -47,12 +58,16 @@ export const doctorInputSchema = z.object({
   phone: phoneSchema,
   specialty: z.string().max(120).optional().or(z.literal("")),
   degree: z.string().max(120).optional().or(z.literal("")),
+  // ✨ TASK 1: الباسورد مطلوب لكل حساب — الدكتور يسجل دخول فورًا بدون أي إيميل
+  password: passwordSchema,
 })
 
 export const receptionistInputSchema = z.object({
   fullName: z.string().min(2, "Receptionist name is required").max(120),
   email: z.string().email("A valid email is required for each receptionist"),
   phone: phoneSchema,
+  // ✨ TASK 1: الباسورد مطلوب لكل حساب
+  password: passwordSchema,
 })
 
 export const branchInputSchema = z.object({
@@ -89,7 +104,7 @@ export const clinicProvisioningSchema = z.object({
   clinic: clinicInfoSchema,
   planId: z.string().min(1, "Please select a subscription plan"),
   billingCycle: z.enum(["MONTHLY", "YEARLY"]).default("MONTHLY"),
-  // استرشاداً بسلوك التسجيل الحالي (DEFAULT_TRIAL_DAYS = 7 في signup)
+  // استرشادًا بسلوك التسجيل الحالي (DEFAULT_TRIAL_DAYS = 7 في signup)
   startWithTrial: z.boolean().default(false),
   admin: clinicAdminSchema,
   doctors: z.array(doctorInputSchema).max(20, "You can add up to 20 doctors").default([]),

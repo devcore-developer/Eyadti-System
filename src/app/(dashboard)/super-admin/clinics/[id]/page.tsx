@@ -73,11 +73,13 @@ export default async function ClinicDetailsPage({ params, searchParams }: {
                     <> • Primary branch: <span className="font-medium text-foreground">{summary.branches[0].name}</span></>
                   )}
                 </p>
+                {/* ✨ TASK 1 (Manual Account Credentials): النص اتعدل — مفيش أي ادعاء
+                    إن دعوات إيميل اتبعتت. كل الحسابات بتتأنش بباسورد مبدئي حدده السوبر
+                    أدمن (activated = true فورًا) والتسليم يدوي من شاشة النجاح في الـ wizard. */}
                 <p className="text-xs text-muted-foreground">
                   {summary.accounts.filter((a) => a.activated).length}/{summary.accounts.length} account(s) activated.{" "}
-                  {summary.emailConfigured
-                    ? "Invitations were sent by email — statuses are listed below."
-                    : "Email is not configured — use “Resend” below to generate shareable invitation links."}
+                  Accounts were created with initial passwords set by the Super Admin — deliver the credentials to each person
+                  manually. This flow does not send invitation emails.
                 </p>
               </div>
             </div>
@@ -250,7 +252,7 @@ export default async function ClinicDetailsPage({ params, searchParams }: {
                       <div>
                         <p className="text-sm font-medium">{branch.name}</p>
                         <p className="text-xs text-muted-foreground flex items-center gap-1">
-                          <MapPin className="h-3 w-3" /> {branch.city || 'No city'}
+                          <MapPin className="h-4 w-4" /> {branch.city || 'No city'}
                         </p>
                       </div>
                     </div>

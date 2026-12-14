@@ -11,25 +11,34 @@ import {
   clinicUpdateSchema,
   ClinicProvisioningInput,
 } from "@/lib/validations/clinic-provisioning"
-import { sendStaffInvitationEmail } from "@/lib/email"
+import { hashPassword } from "@/lib/password" // ✨ TASK 1: نفس آلية الـ hashing الموجودة (bcryptjs, 12 rounds)
 import { FEATURES, getFeature } from "@/lib/features/catalog" // ✨ TASK 2 (Part 4)
 
 // ═══════════════════════════════════════════════════════════════
-// ✨ NEW FILE (Task 2): Super Admin Clinic Provisioning
-// إنشاء عيادة كاملة (عيادة + إعدادات + فرع أساسي + اشتراك على خطة
-// موجودة + حساب مدير + دكاترة + ريسبشن) من صفحة All Clinics.
+// ✨ MODIFIED (Manual Account Credentials fix — TASK 1 + TASK 2):
+// إنشاء عيادة كاملة (عيادة + إعدادات + فرع أساسي + اشتراك على خطة موجودة
+// + حساب مدير + دكاترة + ريسبشن) من صفحة All Clinics.
 //
-// مبادئ التصميم:
+// ما تغيّر عن النسخة السابقة:
+// - ✨ TASK 1: مفيش أي إيميل في الـ flow ده خالص. كل حساب بيتإنشاء بباسورد
+//   مبدئي يدخله السوبر أدمن (hashed بـ hashPassword الموجودة) — الحسابات
+//   تقدر تسجّل دخول فورًا بدون أي دعوة أو تحقق إيميل. رسائل "تم إرسال دعوة"
+//   اتشالت من الرد كليًا.
+// - ✨ TASK 2: الرد بيرجع counts محسوبة من نتائج الإنشاء الفعلية جوّه
+//   الـ transaction (provisioned[]) — مش من طول المصفوفات ولا من state.
+// - الباسوردات النصية بتنفذ hash قبل الـ transaction (Promise.all) وبتترجع
+//   للسوبر أدمن مرة واحدة في الرد لليد اليدوي — عمرها ما بتتخزن نصيًا ولا
+//   بتتكتب في أي log أو audit entry.
+//
+// مبادئ التصميم الثابتة (زي ما هي):
 // - كل حاجة بتتنفذ server-side وبتتعمل في transaction واحدة —
-//   لو أي خطوة فشلت مفيش orphan records (نفس نمط signupAction).
-// - الدعوات بتستخدم بنية resetToken/resetTokenExpires الموجودة أصلًا
-//   في User ونفس flow صفحة /reset-password (من غير نظام جديد).
+//   لو أي خطوة فشلت مفيش orphan records (نمط signupAction).
 // - مفيش باسوردات نصية ولا توكنات في الـ audit logs أو الردود.
-// - إرسال الإيميلات بيحصل بعد نجاح الـ transaction — فشل الإيميل
-//   مش بيرجّع العيادة، والسوبر أدمن يقدر يعمل Resend.
+// - resendInvitation وgetClinicProvisioningSummary لسه شغالين زي ما هما
+//   لأي حسابات دعوات تانية — التغيير محصور في الـ wizard flow ده بس.
 // ═══════════════════════════════════════════════════════════════
 
-const INVITATION_EXPIRY_HOURS = 48
+const INVITATION_EXPIRY_HOURS = 48 // مستخدم في resendInvitation — من غير أي تغيير
 const TRIAL_DAYS = 7 // نفس DEFAULT_TRIAL_DAYS في signupAction
 
 function getBaseUrl(): string {
@@ -51,10 +60,10 @@ function slugify(name: string): string {
     .slice(0, 40)
 }
 
-type StaffInput = { fullName: string; email: string; phone?: string; specialty?: string; degree?: string }
+type StaffInput = { fullName: string; email: string; phone?: string; specialty?: string; degree?: string; password?: string }
 
 // ✨ TASK 2 (Part 4): افتراضي الخطة لكل ميزة — بنفس منطق المحرك (buildPlanIncluded):
-//   core → دايمًا متاحة • planFlag → عمود الخطة نفسه • بدون planFlag → متاحة افتراضيًا
+//   core → دايمًا متاح • planFlag → عمود الخطة نفسه • بدون planFlag → متاحة افتراضيًا
 function computePlanIncludedKeys(plan: Record<string, unknown>): Set<string> {
   const included = new Set<string>()
   for (const f of FEATURES) {
@@ -68,7 +77,7 @@ function computePlanIncludedKeys(plan: Record<string, unknown>): Set<string> {
   return included
 }
 
-// ─── Overview (All Clinics page) ────────────────────────────────
+// ─── Overview (All Clinics page) ─────────────────────────────────
 
 export type ClinicsOverviewRow = {
   id: string
@@ -172,27 +181,24 @@ export async function getClinicsOverview(): Promise<ClinicsOverview | null> {
   }
 }
 
-// ─── Create Clinic Wizard (server-side provisioning) ────────────
+// ─── Create Clinic Wizard (server-side provisioning) ─────────────
 
+// ✨ TASK 1: الحساب بيتأكد من إنه اتأنشأ فعلًا (id حقيقي من الـ transaction)
+// والباسورد النصي بيرجع للسوبر أدمن مرة واحدة فقط لليد اليدوي.
 type ProvisionedAccount = {
   id: string
   name: string
   email: string
   role: string
-  resetToken: string
+  temporaryPassword: string
 }
 
+// ✨ TASK 2: counts محسوبة من نتائج الإنشاء الفعلية — مش من state ولا hardcoded.
 export type CreateClinicResult = {
   clinicId: string
   clinicName: string
-  emailConfigured: boolean
-  accounts: {
-    id: string
-    name: string
-    email: string
-    role: string
-    invitationStatus: "SENT" | "FAILED" | "NOT_CONFIGURED"
-  }[]
+  accounts: ProvisionedAccount[]
+  counts: { admins: number; doctors: number; receptionists: number }
 }
 
 export async function createClinicComplete(payload: unknown): Promise<ActionResult<CreateClinicResult>> {
@@ -209,9 +215,9 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
     }
     const input: ClinicProvisioningInput = parsed.data
 
-    // ── فحوصات التفرد قبل الـ transaction ──────────────────────
-    // 1) البريد الإيميلي مطلوب يكون فريد على مستوى المنصة (email @unique
-    //    وكل مستخدم مربوط بعيادة واحدة) — لو الإيميل موجود بنرفض بوضوح
+    // ── فحوصات التفرد قبل الـ transaction ─────────────────────────
+    // 1) البريد الإيميلي مطلوب يكوّن فريد على مستوى المنصة (email @unique
+    //    وكل مستخدم مرتبط بعيادة واحدة) — لو الإيميل موجود بنرفض بوضوح
     //    بدون أي ربط صامت أو تغيير باسورد لحساب موجود.
     const allPeople: StaffInput[] = [input.admin, ...input.doctors, ...input.receptionists]
     const normalizedEmails = allPeople.map((p) => p.email.toLowerCase().trim())
@@ -252,7 +258,7 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
       }
     }
 
-    // ✨ TASK 2 (Part 4): الـ overrides الابتدائية = **فقط الفروقات** عن افتراضي الخطة —
+    // ✨ TASK 2 (Part 4): الـ overrides الابتدائية = **فقط الفروق** عن افتراضي الخطة —
     // الباقي بيفضل بتابع الخطة (Default) فتغيير الخطة بعدين بيوصله طبيعي (§13/§22).
     const planIncludedKeys = computePlanIncludedKeys(plan as unknown as Record<string, unknown>)
     const initialFeatureOverrides = input.features
@@ -269,13 +275,18 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
     }
     const slug = slugTaken ? `${baseSlug}-${randomUUID().slice(0, 4)}` : baseSlug
 
-    // ── فترة الاشتراك (نفس قواعد signup/renew الموجودة) ─────────
+    // ── فترة الاشتراك (نفس قواعد signup/renew الموجودة) ──────────
     const isTrial = input.startWithTrial
     const startDate = new Date()
     const periodDays = isTrial ? TRIAL_DAYS : input.billingCycle === "YEARLY" ? 365 : 30
     const endDate = new Date(startDate.getTime() + periodDays * 24 * 60 * 60 * 1000)
 
-    const invitationExpiresAt = new Date(Date.now() + INVITATION_EXPIRY_HOURS * 60 * 60 * 1000)
+    // ✨ TASK 1: الـ hashing بيحصل قبل الـ transaction (bcrypt 12 rounds لكل حساب
+    // بالتوازي) — عشان الـ transaction يفضل قصيرة. الباسوردات النصية عمرها ما
+    // بتلمس الداتابيز ولا أي log — الـ hash بس هو اللي بيتخزن.
+    const adminPasswordHash = await hashPassword(input.admin.password)
+    const doctorPasswordHashes = await Promise.all(input.doctors.map((d) => hashPassword(d.password)))
+    const receptionistPasswordHashes = await Promise.all(input.receptionists.map((r) => hashPassword(r.password)))
 
     const provisioned: ProvisionedAccount[] = []
 
@@ -292,7 +303,8 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
         },
       })
 
-      const adminToken = randomUUID()
+      // ✨ TASK 1: حساب المدير بباسورد فعلي — يسجل دخول فورًا. مفيش resetToken
+      // ولا دعوة؛ تغيير الباسورد بعدين بيتم من Users & Roles كالمعتاد.
       const admin = await tx.user.create({
         data: {
           name: input.admin.fullName.trim(),
@@ -301,13 +313,16 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
           clinicId: newClinic.id,
           status: "ACTIVE",
           allBranchAccess: true,
-          // الدعوة: من غير باسورد — المستخدم بيعيّنه بنفسه من /reset-password
-          password: null,
-          resetToken: adminToken,
-          resetTokenExpires: invitationExpiresAt,
+          password: adminPasswordHash,
         },
       })
-      provisioned.push({ id: admin.id, name: admin.name, email: admin.email, role: "ADMIN", resetToken: adminToken })
+      provisioned.push({
+        id: admin.id,
+        name: admin.name,
+        email: admin.email,
+        role: "ADMIN",
+        temporaryPassword: input.admin.password,
+      })
 
       await tx.clinic.update({
         where: { id: newClinic.id },
@@ -357,7 +372,7 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
         },
       })
 
-      // ✨ TASK 2 (Part 4): تخزين فروقات الميزات الابتدائية داخل نفس الـ transaction —
+      // ✨ TASK 2 (Part 4): تخزين فروق الميزات الابتدائية داخل نفس الـ transaction —
       // لو فشل أي جزء مفيش عيادة بتتقفل من غير ميزاتها المتفق عليها.
       if (initialFeatureOverrides.length > 0) {
         await tx.clinicFeatureOverride.createMany({
@@ -374,8 +389,8 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
 
       const assignToBranch = input.assignAllStaffToPrimaryBranch
 
-      for (const doctor of input.doctors) {
-        const token = randomUUID()
+      for (let i = 0; i < input.doctors.length; i++) {
+        const doctor = input.doctors[i]
         const created = await tx.user.create({
           data: {
             name: doctor.fullName.trim(),
@@ -386,12 +401,16 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
             allBranchAccess: false,
             specialty: doctor.specialty?.trim() || null,
             degree: doctor.degree?.trim() || null,
-            password: null,
-            resetToken: token,
-            resetTokenExpires: invitationExpiresAt,
+            password: doctorPasswordHashes[i],
           },
         })
-        provisioned.push({ id: created.id, name: created.name, email: created.email, role: "DOCTOR", resetToken: token })
+        provisioned.push({
+          id: created.id,
+          name: created.name,
+          email: created.email,
+          role: "DOCTOR",
+          temporaryPassword: doctor.password,
+        })
         if (assignToBranch) {
           await tx.doctorBranch.create({
             data: { doctorId: created.id, branchId: primaryBranch.id },
@@ -399,8 +418,8 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
         }
       }
 
-      for (const receptionist of input.receptionists) {
-        const token = randomUUID()
+      for (let i = 0; i < input.receptionists.length; i++) {
+        const receptionist = input.receptionists[i]
         const created = await tx.user.create({
           data: {
             name: receptionist.fullName.trim(),
@@ -409,12 +428,16 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
             clinicId: newClinic.id,
             status: "ACTIVE",
             allBranchAccess: false,
-            password: null,
-            resetToken: token,
-            resetTokenExpires: invitationExpiresAt,
+            password: receptionistPasswordHashes[i],
           },
         })
-        provisioned.push({ id: created.id, name: created.name, email: created.email, role: "RECEPTIONIST", resetToken: token })
+        provisioned.push({
+          id: created.id,
+          name: created.name,
+          email: created.email,
+          role: "RECEPTIONIST",
+          temporaryPassword: receptionist.password,
+        })
         if (assignToBranch) {
           await tx.userBranch.create({
             data: { userId: created.id, branchId: primaryBranch.id },
@@ -438,6 +461,8 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
     })
 
     // ── Audit Logs (بعد نجاح الـ transaction — نفس نمط patients.ts) ──
+    // ✨ TASK 1: مفيش INVITATION_SENT خالص — بنتسجل إن الحساب اتعمل بباسورد
+    // مبدئي من السوبر أدمن. مفيش أي باسورد نصي هنا.
     await auditLog({
       clinicId: clinic.id,
       userId: session.userId,
@@ -454,7 +479,7 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
         action: "CREATE",
         entityType: "USER",
         entityId: account.id,
-        newValues: { name: account.name, email: account.email, role: account.role, invited: true },
+        newValues: { name: account.name, email: account.email, role: account.role, credentialsSetBySuperAdmin: true },
       })
     }
 
@@ -467,7 +492,7 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
       newValues: { planId: plan.id, planName: plan.name, status: isTrial ? "TRIAL" : "ACTIVE", billingCycle: input.billingCycle, endDate },
     })
 
-    // ✨ TASK 2 (Part 4): audit لاختيار الميزات الابتدائي (لو فيه فروقات اتخزنت)
+    // ✨ TASK 2 (Part 4): audit لاختيار الميزات الابتدائي (لو في فيه فروق اتخزنت)
     if (initialFeatureOverrides.length > 0) {
       await auditLog({
         clinicId: clinic.id,
@@ -479,70 +504,41 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
       })
     }
 
-    // ── إرسال الدعوات (بعد الـ commit — الفشل مش بيلغي إنشاء العيادة) ──
-    const emailConfigured = !!process.env.RESEND_API_KEY
-    const accountStatuses: CreateClinicResult["accounts"] = []
-
-    for (const account of provisioned) {
-      const invitationUrl = buildInvitationUrl(account.resetToken)
-      let delivery: "SENT" | "FAILED" | "NOT_CONFIGURED" = emailConfigured ? "FAILED" : "NOT_CONFIGURED"
-      if (emailConfigured) {
-        try {
-          await sendStaffInvitationEmail({
-            to: account.email,
-            name: account.name,
-            clinicName: clinic.name,
-            role: account.role,
-            invitationUrl,
-          })
-          delivery = "SENT"
-        } catch (error) {
-          console.error(`[INVITATION] Failed to send to ${account.email}`)
-          delivery = "FAILED"
-        }
-      }
-
-      accountStatuses.push({
-        id: account.id,
-        name: account.name,
-        email: account.email,
-        role: account.role,
-        invitationStatus: delivery,
-      })
-
-      // التوكن نفسه ممنوع يتسجل في أي log — بنسجل حالة التسليم فقط
-      await auditLog({
-        clinicId: clinic.id,
-        userId: session.userId,
-        action: "INVITATION_SENT",
-        entityType: "USER",
-        entityId: account.id,
-        newValues: { email: account.email, role: account.role, delivery },
-      })
+    // ✨ TASK 2: العد من نتائج الإنشاء الفعلية — provisioned[] بيتزوّد بس بعد ما
+    // tx.user.create ينجح، ولو أي create فشل الـ transaction كلها بترجع rollback
+    // فمفيش عد جزئي ولا عد مكرر على إعادة المحاولة.
+    const counts = {
+      admins: provisioned.filter((a) => a.role === "ADMIN").length,
+      doctors: provisioned.filter((a) => a.role === "DOCTOR").length,
+      receptionists: provisioned.filter((a) => a.role === "RECEPTIONIST").length,
     }
 
     revalidatePath("/super-admin/clinics")
     revalidatePath("/super-admin")
 
+    // ✨ TASK 1: الرد بيحتوي الباسوردات النصية مرة واحدة فقط لتسليم يدوي فوري —
+    // مش بتتخزن في أي مكان (ولا localStorage ولا session storage ولا DB).
     return {
       success: true,
       data: {
         clinicId: clinic.id,
         clinicName: clinic.name,
-        emailConfigured,
-        accounts: accountStatuses,
+        accounts: provisioned,
+        counts,
       },
     }
-  } catch (error: any) {
-    if (error?.code === "P2002") {
+  } catch (error) {
+    const errCode = (error as { code?: string })?.code
+    if (errCode === "P2002") {
       return { success: false, error: "A clinic or account with the same unique value already exists." }
     }
     console.error("Clinic provisioning error:", error)
-    return { success: false, error: error?.message || "Failed to create clinic." }
+    return { success: false, error: (error as Error)?.message || "Failed to create clinic." }
   }
 }
 
-// ─── Resend Invitation ──────────────────────────────────────────
+// ─── Resend Invitation ────────────────────────────────────────────
+// (زي ما هي — flow مستقل لأي حسابات دعوات قديمة/أخرى؛ مش جزء من الـ wizard)
 
 export async function resendInvitation(userId: string): Promise<ActionResult<{ invitationUrl: string; delivery: "SENT" | "FAILED" | "NOT_CONFIGURED" }>> {
   try {
@@ -554,7 +550,7 @@ export async function resendInvitation(userId: string): Promise<ActionResult<{ i
     })
     if (!user) return { success: false, error: "Account not found." }
 
-    // لو المستخدم فعّل حسابه (عيّن باسورد) مفيش دعوة تتبعت
+    // لو المستخدم فعّّل حسابه (عيّن باسورد) مفيش دعوة تتبعت
     if (user.password) {
       return { success: false, error: "This account has already been activated." }
     }
@@ -572,6 +568,7 @@ export async function resendInvitation(userId: string): Promise<ActionResult<{ i
     let delivery: "SENT" | "FAILED" | "NOT_CONFIGURED" = emailConfigured ? "FAILED" : "NOT_CONFIGURED"
     if (emailConfigured) {
       try {
+        const { sendStaffInvitationEmail } = await import("@/lib/email")
         await sendStaffInvitationEmail({
           to: user.email,
           name: user.name,
@@ -608,7 +605,7 @@ export async function resendInvitation(userId: string): Promise<ActionResult<{ i
   }
 }
 
-// ─── Provisioning Summary (success banner + staff statuses) ─────
+// ─── Provisioning Summary (success banner + staff statuses) ──────
 
 export type ProvisioningSummaryAccount = {
   id: string
@@ -694,7 +691,7 @@ export async function getClinicProvisioningSummary(clinicId: string): Promise<Pr
   }
 }
 
-// ─── Edit Clinic (All Clinics → Edit Clinic action) ─────────────
+// ─── Edit Clinic (All Clinics → Edit Clinic action) ──────────────
 
 export async function updateClinicBasic(clinicId: string, formData: FormData): Promise<ActionResult> {
   try {
@@ -729,7 +726,7 @@ export async function updateClinicBasic(clinicId: string, formData: FormData): P
       },
     })
 
-    // نبقي ClinicSettings.clinicName متطابق مع اسم العيادة (لو الإعدادات موجودة)
+    // نلبقي ClinicSettings.clinicName متطابق مع اسم العيادة (لو الإعدادات موجودة)
     await prisma.clinicSettings.updateMany({
       where: { clinicId },
       data: { clinicName: validated.data.name.trim() },
@@ -757,7 +754,7 @@ export async function updateClinicBasic(clinicId: string, formData: FormData): P
   }
 }
 
-// ─── Clinic Operational Status (Activate / Deactivate) ──────────
+// ─── Clinic Operational Status (Activate / Deactivate) ───────────
 
 export async function setClinicOperationalStatus(clinicId: string, status: "ACTIVE" | "SUSPENDED"): Promise<ActionResult> {
   try {

@@ -1,11 +1,20 @@
 // src/components/super-admin/clinic-wizard.tsx
 "use client"
 
-// ✨ NEW (Task 2): معالج إنشاء عيادة كاملة من 9 خطوات (بما فيها خطوة الميزات).
-// بيستخدم نفس الـ UI primitives الموجودة (Button/Input/Label/Card)
-// ونفس ألوان وتنسيقات السوبر أدمن، وبيبعت كل حاجة لسيرفر أكشن واحد
-// (createClinicComplete) اللي بيحط كل حاجة في transaction واحدة.
-// Responsive + dark-mode safe بنفس الـ tokens المستخدمة في باقي الصفحات.
+// ✨ MODIFIED (Manual Account Credentials fix — TASK 1 + TASK 2):
+// معالج إنشاء عيادة كاملة من 9 خطوات (بمم فيه خطوة الميزات) — بنفس الـ UI
+// primitives والألوان، وبيبعت كل حاجة لسيرفر أكشن واحد (createClinicComplete)
+// اللي بيحط كل حاجة في transaction واحدة.
+//
+// ما تغيّر:
+// - ✨ TASK 1: كل خطوة حساب (المدير + الدكاترة + الريسبشن) فيها حقل Password
+//   مبدئي يدخله السوبر أدمن — الحسابات بتتأنش بباسورد hashed على السيرفر وتقدر
+//   تسجل دخول فورًا. مفيش أي رسالة "invitation sent" — النصوص اتعدلت كلها.
+// - ✨ TASK 2: بعد النجاح، شاشة النجاح بتترندر من **الرد الفعلي للسيرفر**
+//   (accounts + counts) — مش من state الفورم ولا أرقام hardcoded — مع أزرار
+//   Copy لكل إيميل وباسورد. البيانات دي بتظهر مرة واحدة فقط وعمرها ما بتتخزن
+//   في أي تخزين محلي (localStorage/sessionStorage).
+// - كل الحقول والخطوات السابقة زي ما هي بالظبط.
 
 import { ChangeEvent, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
@@ -14,12 +23,13 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent } from "@/components/ui/card"
 import { showError } from "@/components/shared/feedback-toast"
-import { createClinicComplete } from "@/lib/actions/clinic-provisioning"
+import { createClinicComplete, type CreateClinicResult } from "@/lib/actions/clinic-provisioning"
 import { cn } from "@/lib/utils"
 import {
   Building2, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus,
   Loader2, Lock, MapPin, Plus, Settings2, ShieldCheck, SlidersHorizontal,
   Stethoscope, Trash2, UserPlus, Users, ClipboardCheck,
+  CheckCircle2, Copy, Eye, EyeOff, KeyRound,
 } from "lucide-react"
 import { FEATURES, FEATURE_CATEGORIES, type FeatureCategory } from "@/lib/features/catalog"
 
@@ -29,6 +39,8 @@ type PersonInput = {
   fullName: string
   email: string
   phone: string
+  // ✨ TASK 1: الباسورد المبدئي لكل حساب — بيتخزن في الـ DB hashed فقط
+  password: string
   specialty?: string
   degree?: string
 }
@@ -57,11 +69,11 @@ const PAYMENT_WORKFLOWS = [
 
 // ✨ TASK 2 (Part 4): كتالوج الميزات لخطوة 8 — كل غير الأساسي مفعّل افتراضيًا.
 // الاختيار بيتحول على السيرفر لـ overrides صريحة **فقط للفروقات** عن افتراضي الخطة:
-//   - ميزة متاحة في الخطة وسيبت ON    → بدون override (بتفضل بتابع الخطة مستقبلًا)
+//   - ميزة متاحة في الخطة وسبيبت ON    → بدون override (بتفضل بتابع الخطة مستقبلًا)
 //   - ميزة متاحة في الخطة واتشالت OFF → override صريح OFF (إيقاف قاطع)
-//   - ميزة مش في الخطة واتشت ON       → override صريح ON (تمكين فوق الخطة)
+//   - ميزة مش في الخطة واتشتت ON       → override صريح ON (تمكين فوق الخطة)
 //   - ميزة مش في الخطة واتشالت OFF    → بدون override (أصلًا مش مفعّلة)
-// الـ core features مش بتتبعت أصلًا — دايمًا مفعّلة (§14)، وإغلاق الاعتماديات
+// الـ core features مش بتتابعت أصلًا — دايمًا مفعّلة (§14)، وإغلاق الاعتماديات
 // بيتنفذ على السيرفر (§21) فمش ممكن تطلع تركيبة مكسورة من الـ wizard.
 const NON_CORE_FEATURES = FEATURES.filter((f) => !f.isCore)
 const CORE_FEATURES = FEATURES.filter((f) => f.isCore)
@@ -90,7 +102,7 @@ function slugifyHint(name: string): string {
 }
 
 function emptyPerson(): PersonInput {
-  return { fullName: "", email: "", phone: "" }
+  return { fullName: "", email: "", phone: "", password: "" }
 }
 
 function defaultWorkingHours(): WorkingHour[] {
@@ -100,6 +112,13 @@ function defaultWorkingHours(): WorkingHour[] {
 const inputClass = "h-10 w-full rounded-xl border border-input bg-background px-3 text-sm shadow-sm placeholder:text-muted-foreground focus:outline-none focus:border-[#6B9CFF] focus:shadow-[0_0_0_4px_rgba(107,156,255,0.12)] transition-all"
 const selectClass = "h-10 px-4 py-2 text-sm font-medium rounded-xl bg-white/90 dark:bg-[#223247]/50 backdrop-blur-sm border border-input shadow-sm hover:border-[#6B9CFF]/50 transition-all focus:outline-none focus:border-[#6B9CFF] appearance-none cursor-pointer w-full"
 
+// ✨ TASK 2: ألوان الـ role badges في شاشة النجاح — نفس باليتة الـ wizard
+const ROLE_BADGE: Record<string, string> = {
+  ADMIN: "bg-[#6B9CFF]/10 text-[#6B9CFF] border-[#6B9CFF]/30",
+  DOCTOR: "bg-[#A78BFA]/10 text-[#A78BFA] border-[#A78BFA]/30",
+  RECEPTIONIST: "bg-[#6BCB77]/10 text-[#6BCB77] border-[#6BCB77]/30",
+}
+
 export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -107,6 +126,11 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [logoUploading, setLogoUploading] = useState(false)
+
+  // ✨ TASK 2: نتيجة الإنشاء الفعلية من السيرفر — مصدر الحقيقة الوحيد لشاشة النجاح
+  const [createdResult, setCreatedResult] = useState<CreateClinicResult | null>(null)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({})
 
   // ── Step 1: Clinic ──
   const [name, setName] = useState("")
@@ -171,6 +195,9 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
     if (p.fullName.trim().length >= 2) setErrorFor(`${prefix}.fullName`)
     if (p.phone.trim() && !phoneRe.test(p.phone.trim())) { setErrorFor(`${prefix}.phone`, "Invalid phone"); ok = false }
     else setErrorFor(`${prefix}.phone`)
+    // ✨ TASK 1: الباسورد المبدئي مطلوب لكل حساب (نفس قاعدة signup: 8+ حروف)
+    if (p.password.length < 8) { setErrorFor(`${prefix}.password`, "Password must be at least 8 characters"); ok = false }
+    else setErrorFor(`${prefix}.password`)
     return ok
   }
 
@@ -259,7 +286,7 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
   }
 
   function showUploadOk() {
-    // feedback بسيط بدون توست إضافي — المعاينة نفسها هي الفيدباك
+    // feedback بسيط بدون توست إضافي — المعاينة نفسها هي الـ feedback
   }
 
   function buildPayload() {
@@ -268,9 +295,10 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
       planId,
       billingCycle,
       startWithTrial,
-      admin: { fullName: admin.fullName.trim(), email: admin.email.trim().toLowerCase(), phone: admin.phone.trim() },
-      doctors: doctors.map((d) => ({ fullName: d.fullName.trim(), email: d.email.trim().toLowerCase(), phone: d.phone.trim(), specialty: d.specialty?.trim() || "", degree: d.degree?.trim() || "" })),
-      receptionists: receptionists.map((r) => ({ fullName: r.fullName.trim(), email: r.email.trim().toLowerCase(), phone: r.phone.trim() })),
+      // ✨ TASK 1: الباسورد بيتبعت لكل حساب (بيتـhash على السيرفر — عمره ما بيتخزن نصيًا)
+      admin: { fullName: admin.fullName.trim(), email: admin.email.trim().toLowerCase(), phone: admin.phone.trim(), password: admin.password },
+      doctors: doctors.map((d) => ({ fullName: d.fullName.trim(), email: d.email.trim().toLowerCase(), phone: d.phone.trim(), specialty: d.specialty?.trim() || "", degree: d.degree?.trim() || "", password: d.password })),
+      receptionists: receptionists.map((r) => ({ fullName: r.fullName.trim(), email: r.email.trim().toLowerCase(), phone: r.phone.trim(), password: r.password })),
       branch: { name: branchName.trim(), code: branchCode.trim(), address: branchAddress.trim(), city: branchCity.trim(), phone: branchPhone.trim() },
       settings: {
         currency: currency.trim() || "EGP",
@@ -281,7 +309,7 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
       },
       workingHours,
       assignAllStaffToPrimaryBranch: assignAllStaff,
-      // ✨ TASK 2 (Part 4): اختيار الميزات الأولي (غير الأساسي فقط — الأساسي دايمًا ON على السيرفر)
+      // ✨ TASK 2 (Part 4): اختيار الميزات الأول (غير الأساسي فقط — الأساسي دايمًا ON على السيرفر)
       features: { ...featureSelection },
     }
   }
@@ -297,18 +325,124 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
     setSubmitError(null)
     startTransition(async () => {
       const result = await createClinicComplete(buildPayload())
-      if (!result.success) {
+      if (!result.success || !result.data) {
         setSubmitError(result.error || "Failed to create clinic.")
         showError("Creation Failed", result.error || "Failed to create clinic.")
         return
       }
-      router.push(`/super-admin/clinics/${result.data?.clinicId}?created=1`)
+      // ✨ TASK 2: مفيش redirect قبل عرض الشهادة — شاشة النجاح بتترندر من الرد
+      // الفعلي للسيرفر (accounts + counts) والمستخدم بينقل منها يدويًا.
+      setCreatedResult(result.data)
     })
+  }
+
+  // ✨ TASK 2: نسخ لكل إيميل/باسورد — clipboard فقط، بدون أي تخزين محلي
+  async function copyText(key: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedKey(key)
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000)
+    } catch {
+      showError("Copy Failed", "Clipboard is not available in this browser.")
+    }
   }
 
   const fieldError = (key: string) => errors[key] && (
     <p className="text-xs text-red-600 mt-1">{errors[key]}</p>
   )
+
+  // ═══ ✨ TASK 2: شاشة النجاح — من الرد الفعلي للسيرفر ═══
+  if (createdResult) {
+    const accounts = createdResult.accounts
+    return (
+      <div className="space-y-6">
+        <Card className="premium-card border-none border-[#6BCB77]/30">
+          <CardContent className="p-6 space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-[#6BCB77]/10 shrink-0">
+                <CheckCircle2 className="h-6 w-6 text-[#6BCB77]" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-lg font-bold text-foreground">Clinic Created Successfully</p>
+                <p className="text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">{createdResult.clinicName}</span> is ready — accounts below were created
+                  in the database with the passwords you set. No invitation emails were sent; hand these credentials to each person manually.
+                </p>
+              </div>
+            </div>
+
+            {/* ✨ TASK 2: summary cards من counts السيرفر (نتائج الإنشاء الفعلية) */}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="p-4 rounded-xl border border-[#6B9CFF]/30 bg-[#6B9CFF]/5">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Administrators</p>
+                <p className="text-2xl font-extrabold text-[#6B9CFF] mt-1">{createdResult.counts.admins}</p>
+              </div>
+              <div className="p-4 rounded-xl border border-[#A78BFA]/30 bg-[#A78BFA]/5">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Doctors</p>
+                <p className="text-2xl font-extrabold text-[#A78BFA] mt-1">{createdResult.counts.doctors}</p>
+              </div>
+              <div className="p-4 rounded-xl border border-[#6BCB77]/30 bg-[#6BCB77]/5">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Receptionists</p>
+                <p className="text-2xl font-extrabold text-[#6BCB77] mt-1">{createdResult.counts.receptionists}</p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-[#F4B860]" /> Login credentials (shown only once — copy now)
+              </p>
+              {accounts.map((a) => (
+                <div key={a.id} className="p-3 rounded-xl bg-muted/30 border border-border/50 space-y-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className={cn("text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border", ROLE_BADGE[a.role] || "bg-muted text-muted-foreground border-border")}>
+                      {a.role}
+                    </span>
+                    <span className="text-sm font-semibold text-foreground">{a.name}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 text-xs font-mono bg-background border border-border/50 rounded-lg px-3 py-2 truncate" dir="ltr">{a.email}</code>
+                    <Button variant="outline" size="sm" className="h-8 shrink-0 rounded-lg" onClick={() => copyText(`email-${a.id}`, a.email)}>
+                      <Copy className="h-3.5 w-3.5 mr-1" /> {copiedKey === `email-${a.id}` ? "Copied!" : "Copy"}
+                    </Button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 text-xs font-mono bg-background border border-border/50 rounded-lg px-3 py-2 truncate" dir="ltr">
+                      {visiblePasswords[a.id] ? a.temporaryPassword : "••••••••••"}
+                    </code>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 shrink-0 rounded-lg"
+                      onClick={() => setVisiblePasswords((prev) => ({ ...prev, [a.id]: !prev[a.id] }))}
+                    >
+                      {visiblePasswords[a.id] ? <EyeOff className="h-3.5 w-3.5 mr-1" /> : <Eye className="h-3.5 w-3.5 mr-1" />}
+                      {visiblePasswords[a.id] ? "Hide" : "Show"}
+                    </Button>
+                    <Button variant="outline" size="sm" className="h-8 shrink-0 rounded-lg" onClick={() => copyText(`pass-${a.id}`, a.temporaryPassword)}>
+                      <Copy className="h-3.5 w-3.5 mr-1" /> {copiedKey === `pass-${a.id}` ? "Copied!" : "Copy"}
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground">
+                These credentials live only on this screen — they are never stored in the browser. Anyone can sign in immediately with
+                their email and this password, then change it later from Users &amp; Roles.
+              </p>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-border/50">
+              <Button
+                onClick={() => router.push(`/super-admin/clinics/${createdResult.clinicId}?created=1`)}
+                className="rounded-xl bg-[#6BCB77] hover:bg-[#6BCB77]/90 text-white gap-2"
+              >
+                <CheckCircle2 className="h-4 w-4" /> Go to clinic page
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -477,8 +611,13 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                 </div>
                 <div>
                   <Label htmlFor="admin-email">Email *</Label>
-                  <Input id="admin-email" type="email" className={cn("mt-2", inputClass)} value={admin.email} onChange={(e: ChangeEvent<HTMLInputElement>) => setAdmin({ ...admin, email: e.target.value })} placeholder="admin@clinic.com" />
+                  <Input id="admin-email" type="email" className={cn("mt-2", inputClass)} value={admin.email} onChange={(e: ChangeEvent<HTMLInputElement>) => setAdmin({ ...admin, email: e.target.value })} placeholder="admin@clinic.com" autoComplete="email" />
                   {fieldError("admin.email")}
+                </div>
+                <div>
+                  <Label htmlFor="admin-password">Initial Password *</Label>
+                  <Input id="admin-password" type="password" className={cn("mt-2", inputClass)} value={admin.password} onChange={(e: ChangeEvent<HTMLInputElement>) => setAdmin({ ...admin, password: e.target.value })} placeholder="At least 8 characters" autoComplete="new-password" />
+                  {fieldError("admin.password")}
                 </div>
                 <div>
                   <Label htmlFor="admin-phone">Phone</Label>
@@ -487,7 +626,8 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                The administrator receives an invitation email to set their own password — no passwords are created or shared here.
+                ✨ You set the initial password yourself — the account is created immediately and can sign in with this email and password.
+                No invitation email is sent. Copy the credentials from the success screen after creation and hand them over manually.
               </p>
             </div>
           )}
@@ -503,8 +643,13 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                 </div>
                 <div>
                   <Label>Email *</Label>
-                  <Input type="email" className={cn("mt-2", inputClass)} value={doctorDraft.email} onChange={(e: ChangeEvent<HTMLInputElement>) => setDoctorDraft({ ...doctorDraft, email: e.target.value })} placeholder="doctor@clinic.com" />
+                  <Input type="email" className={cn("mt-2", inputClass)} value={doctorDraft.email} onChange={(e: ChangeEvent<HTMLInputElement>) => setDoctorDraft({ ...doctorDraft, email: e.target.value })} placeholder="doctor@clinic.com" autoComplete="email" />
                   {fieldError("doctorDraft.email")}
+                </div>
+                <div>
+                  <Label>Initial Password *</Label>
+                  <Input type="password" className={cn("mt-2", inputClass)} value={doctorDraft.password} onChange={(e: ChangeEvent<HTMLInputElement>) => setDoctorDraft({ ...doctorDraft, password: e.target.value })} placeholder="At least 8 characters" autoComplete="new-password" />
+                  {fieldError("doctorDraft.password")}
                 </div>
                 <div>
                   <Label>Specialty</Label>
@@ -519,7 +664,7 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                   <Label>Degree</Label>
                   <Input className={cn("mt-2", inputClass)} value={doctorDraft.degree || ""} onChange={(e: ChangeEvent<HTMLInputElement>) => setDoctorDraft({ ...doctorDraft, degree: e.target.value })} placeholder="e.g. MBBS" />
                 </div>
-                <div className="flex items-end">
+                <div className="flex items-end md:col-span-3">
                   <Button className="w-full gap-2 rounded-xl" onClick={() => addPerson("doctor")}>
                     <Plus className="h-4 w-4" /> Add Doctor
                   </Button>
@@ -543,6 +688,9 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                   ))}
                 </div>
               )}
+              <p className="text-xs text-muted-foreground">
+                Each doctor signs in with their email and the initial password you set — no invitation emails.
+              </p>
             </div>
           )}
 
@@ -557,18 +705,23 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                 </div>
                 <div>
                   <Label>Email *</Label>
-                  <Input type="email" className={cn("mt-2", inputClass)} value={receptionistDraft.email} onChange={(e: ChangeEvent<HTMLInputElement>) => setReceptionistDraft({ ...receptionistDraft, email: e.target.value })} placeholder="reception@clinic.com" />
+                  <Input type="email" className={cn("mt-2", inputClass)} value={receptionistDraft.email} onChange={(e: ChangeEvent<HTMLInputElement>) => setReceptionistDraft({ ...receptionistDraft, email: e.target.value })} placeholder="reception@clinic.com" autoComplete="email" />
                   {fieldError("receptionistDraft.email")}
                 </div>
-                <div className="flex items-end">
-                  <Button className="w-full gap-2 rounded-xl" onClick={() => addPerson("receptionist")}>
-                    <Plus className="h-4 w-4" /> Add Receptionist
-                  </Button>
+                <div>
+                  <Label>Initial Password *</Label>
+                  <Input type="password" className={cn("mt-2", inputClass)} value={receptionistDraft.password} onChange={(e: ChangeEvent<HTMLInputElement>) => setReceptionistDraft({ ...receptionistDraft, password: e.target.value })} placeholder="At least 8 characters" autoComplete="new-password" />
+                  {fieldError("receptionistDraft.password")}
                 </div>
                 <div>
                   <Label>Phone</Label>
                   <Input className={cn("mt-2", inputClass)} value={receptionistDraft.phone} onChange={(e: ChangeEvent<HTMLInputElement>) => setReceptionistDraft({ ...receptionistDraft, phone: e.target.value })} />
                   {fieldError("receptionistDraft.phone")}
+                </div>
+                <div className="flex items-end md:col-span-2">
+                  <Button className="w-full gap-2 rounded-xl" onClick={() => addPerson("receptionist")}>
+                    <Plus className="h-4 w-4" /> Add Receptionist
+                  </Button>
                 </div>
               </div>
 
@@ -590,7 +743,8 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                 </div>
               )}
               <p className="text-xs text-muted-foreground">
-                Receptionists get the standard RECEPTIONIST permissions only — no administrator access.
+                Receptionists get the standard RECEPTIONIST permissions only — no administrator access. They sign in with the email and
+                initial password you set; no invitation emails.
               </p>
             </div>
           )}
@@ -825,7 +979,9 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
               </div>
 
               <p className="text-xs text-muted-foreground">
-                All accounts will receive an invitation to set their own password. Nothing is created until you press the button below — everything goes in one safe transaction.
+                ✨ All accounts are created immediately with the initial passwords you set — no invitation emails are sent.
+                After creation, a success screen shows every email/password with copy buttons (displayed once, never stored in the browser).
+                Nothing is created until you press the button below — everything goes in one safe transaction.
               </p>
 
               {submitError && (
