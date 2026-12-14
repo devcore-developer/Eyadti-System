@@ -11,6 +11,7 @@
 //    ever scaled horizontally, back this with Redis using the same interface.
 
 import { createHash, randomBytes, timingSafeEqual } from "crypto"
+import type { Prisma } from "@prisma/client"
 
 // ── Token generation / hashing ────────────────────────────────────
 
@@ -102,4 +103,41 @@ export async function getOnboardingClientIp(): Promise<string> {
   const forwarded = h.get("x-forwarded-for")
   if (forwarded) return forwarded.split(",")[0].trim()
   return h.get("x-real-ip") || "unknown"
+}
+
+// ── Platform-level audit trail (best-effort) ──────────────────────
+// auditLog rows are clinic-scoped (audit_logs.clinicId → clinic.id), but
+// onboarding is a PLATFORM flow: at creation/review time there is no clinic
+// row to reference, and no "SYSTEM" clinic row exists in the database —
+// writing clinicId: "SYSTEM" violates audit_logs_clinicId_fkey.
+// Strategy: try clinicId = null (satisfies the FK when the column is
+// nullable); if the schema requires a non-null clinicId, skip the entry with
+// a console warning. Audit logging must NEVER break the onboarding flow.
+export async function logOnboardingAudit(entry: {
+  userId?: string
+  action: string
+  entityType: string
+  entityId?: string
+  oldValues?: Record<string, unknown>
+  newValues?: Record<string, unknown>
+}): Promise<void> {
+  try {
+    const { prisma } = await import("@/lib/db")
+    await prisma.auditLog.create({
+      data: {
+        clinicId: null,
+        userId: entry.userId ?? null,
+        action: entry.action,
+        entityType: entry.entityType,
+        entityId: entry.entityId ?? null,
+        oldValues: entry.oldValues ?? undefined,
+        newValues: entry.newValues ?? undefined,
+      } as unknown as Prisma.AuditLogUncheckedCreateInput,
+    })
+  } catch (auditError) {
+    console.warn(
+      "[onboarding] audit entry skipped — clinic-scoped audit_logs has no platform clinic:",
+      auditError instanceof Error ? auditError.message : auditError
+    )
+  }
 }

@@ -25,15 +25,13 @@ import {
 import {
   generateOnboardingToken,
   hashOnboardingToken,
+  logOnboardingAudit,
 } from "@/lib/services/onboarding-security"
 import { notifySuperAdmin } from "@/lib/notifications/super-admin-notifier"
 
-const AUDIT_SYSTEM_CLINIC = "SYSTEM"
 const DEFAULT_LINK_DAYS = 14
 const MAX_LINK_DAYS = 90
 
-// Generic: TS infers T from each caller's declared return type, so the
-// failure branch is assignable to ActionResult<{...}> as well as ActionResult.
 function handleAuthError<T = void>(error: unknown): ActionResult<T> {
   if (error instanceof AuthenticationError) return { success: false, error: error.message }
   if (error instanceof AuthorizationError) return { success: false, error: error.message }
@@ -86,15 +84,12 @@ export async function createOnboardingRequest(input: unknown): Promise<
       },
     })
 
-    await prisma.auditLog.create({
-      data: {
-        clinicId: AUDIT_SYSTEM_CLINIC,
-        userId: session.userId,
-        action: "ONBOARDING_REQUEST_CREATED",
-        entityType: "ONBOARDING_REQUEST",
-        entityId: request.id,
-        newValues: { doctorName, contactEmail: contactEmail || null, linkValidDays: days },
-      },
+    await logOnboardingAudit({
+      userId: session.userId,
+      action: "ONBOARDING_REQUEST_CREATED",
+      entityType: "ONBOARDING_REQUEST",
+      entityId: request.id,
+      newValues: { doctorName, contactEmail: contactEmail || null, linkValidDays: days },
     })
 
     await notifySuperAdmin(
@@ -269,14 +264,11 @@ export async function revokeOnboardingLink(requestId: string): Promise<ActionRes
       data: { revokedAt: new Date() },
     })
 
-    await prisma.auditLog.create({
-      data: {
-        clinicId: AUDIT_SYSTEM_CLINIC,
-        userId: session.userId,
-        action: "ONBOARDING_LINK_REVOKED",
-        entityType: "ONBOARDING_REQUEST",
-        entityId: requestId,
-      },
+    await logOnboardingAudit({
+      userId: session.userId,
+      action: "ONBOARDING_LINK_REVOKED",
+      entityType: "ONBOARDING_REQUEST",
+      entityId: requestId,
     })
 
     revalidatePath("/super-admin/onboarding")
@@ -313,15 +305,12 @@ export async function extendOnboardingLink(
       data: { tokenExpiresAt: expiresAt },
     })
 
-    await prisma.auditLog.create({
-      data: {
-        clinicId: AUDIT_SYSTEM_CLINIC,
-        userId: session.userId,
-        action: "ONBOARDING_LINK_EXTENDED",
-        entityType: "ONBOARDING_REQUEST",
-        entityId: requestId,
-        newValues: { days: safeDays },
-      },
+    await logOnboardingAudit({
+      userId: session.userId,
+      action: "ONBOARDING_LINK_EXTENDED",
+      entityType: "ONBOARDING_REQUEST",
+      entityId: requestId,
+      newValues: { days: safeDays },
     })
 
     revalidatePath("/super-admin/onboarding")
@@ -367,14 +356,11 @@ export async function regenerateOnboardingLink(
       },
     })
 
-    await prisma.auditLog.create({
-      data: {
-        clinicId: AUDIT_SYSTEM_CLINIC,
-        userId: session.userId,
-        action: "ONBOARDING_LINK_REGENERATED",
-        entityType: "ONBOARDING_REQUEST",
-        entityId: requestId,
-      },
+    await logOnboardingAudit({
+      userId: session.userId,
+      action: "ONBOARDING_LINK_REGENERATED",
+      entityType: "ONBOARDING_REQUEST",
+      entityId: requestId,
     })
 
     revalidatePath("/super-admin/onboarding")
@@ -439,15 +425,12 @@ export async function updateOnboardingReview(input: unknown): Promise<ActionResu
       },
     })
 
-    await prisma.auditLog.create({
-      data: {
-        clinicId: AUDIT_SYSTEM_CLINIC,
-        userId: session.userId,
-        action: `ONBOARDING_REVIEW_${action}`,
-        entityType: "ONBOARDING_REQUEST",
-        entityId: requestId,
-        newValues: { status: newStatus, reviewNotes: reviewNotes || null },
-      },
+    await logOnboardingAudit({
+      userId: session.userId,
+      action: `ONBOARDING_REVIEW_${action}`,
+      entityType: "ONBOARDING_REQUEST",
+      entityId: requestId,
+      newValues: { status: newStatus, reviewNotes: reviewNotes || null },
     })
 
     revalidatePath("/super-admin/onboarding")
@@ -476,15 +459,12 @@ export async function deleteOnboardingRequest(requestId: string): Promise<Action
 
     await prisma.doctorOnboardingRequest.delete({ where: { id: requestId } })
 
-    await prisma.auditLog.create({
-      data: {
-        clinicId: AUDIT_SYSTEM_CLINIC,
-        userId: session.userId,
-        action: "ONBOARDING_REQUEST_DELETED",
-        entityType: "ONBOARDING_REQUEST",
-        entityId: requestId,
-        oldValues: { doctorName: request.doctorName, status: request.status },
-      },
+    await logOnboardingAudit({
+      userId: session.userId,
+      action: "ONBOARDING_REQUEST_DELETED",
+      entityType: "ONBOARDING_REQUEST",
+      entityId: requestId,
+      oldValues: { doctorName: request.doctorName, status: request.status },
     })
 
     revalidatePath("/super-admin/onboarding")

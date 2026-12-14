@@ -38,6 +38,7 @@ import {
   getOnboardingClientIp,
   hashOnboardingToken,
   isValidTokenFormat,
+  logOnboardingAudit,
   ONBOARDING_RATE_LIMITS,
 } from "@/lib/services/onboarding-security"
 import { notifySuperAdmin } from "@/lib/notifications/super-admin-notifier"
@@ -267,14 +268,11 @@ export async function submitOnboarding(input: {
     },
   })
 
-  await prisma.auditLog.create({
-    data: {
-      clinicId: "SYSTEM",
-      action: "ONBOARDING_FORM_SUBMITTED",
-      entityType: "ONBOARDING_REQUEST",
-      entityId: updated.id,
-      newValues: { status, completionPercent: completion, missingSections: missing },
-    },
+  await logOnboardingAudit({
+    action: "ONBOARDING_FORM_SUBMITTED",
+    entityType: "ONBOARDING_REQUEST",
+    entityId: updated.id,
+    newValues: { status, completionPercent: completion, missingSections: missing },
   })
 
   await notifySuperAdmin(
