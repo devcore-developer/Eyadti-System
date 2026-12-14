@@ -1,0 +1,2565 @@
+﻿NEXORA REVIEW - 3 PUBLIC PORTAL / UI / API
+
+================================================================================================
+FILE: src/app/globals.css
+================================================================================================
+/* app/globals.css */
+@import "tailwindcss";
+
+@theme inline {
+  /* Core Colors - Premium Medical SaaS */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  
+  /* Sidebar Colors */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  
+  /* Status Colors */
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  
+  /* Medical Brand Colors */
+  --color-primary-medical: #5BC0BE;
+  --color-secondary-medical: #89D6D2;
+  --color-premium-blue: #6B9CFF;
+  --color-light-blue: #AFCBFF;
+  
+  /* Premium Radius System */
+  --radius-card: 20px;
+  --radius-input: 12px;
+  --radius-button: 12px;
+  --radius-dialog: 24px;
+  --radius-sidebar-item: 12px;
+  
+  /* Base Radii for Tailwind */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  /* Premium Spacing Scale (4px base) */
+  --spacing-0-5: 2px;
+  --spacing-1-5: 6px;
+  --spacing-2-5: 10px;
+  --spacing-3-5: 14px;
+  --spacing-4-5: 18px;
+  --spacing-5-5: 22px;
+  --spacing-6-5: 26px;
+  --spacing-7-5: 30px;
+  --spacing-11: 44px;
+  --spacing-13: 52px;
+  --spacing-15: 60px;
+}
+
+@layer base {
+  :root {
+    --background: #F7FBFF;
+    --foreground: #0F172A;
+    --card: rgba(255, 255, 255, 0.96);
+    --card-foreground: #0F172A;
+    --popover: rgba(255, 255, 255, 0.96);
+    --popover-foreground: #0F172A;
+    --primary: #5BC0BE;
+    --primary-foreground: #F5F9FF;
+    --accent: #6B9CFF;
+    --accent-foreground: #F5F9FF;
+    --secondary: #89D6D2;
+    --secondary-foreground: #0F172A;
+    --muted: #F1F5F9;
+    --muted-foreground: #64748B;
+    --destructive: #EF6B6B;
+    --destructive-foreground: #F5F9FF;
+    --success: #6BCB77;
+    --warning: #F4B860;
+    --danger: #EF6B6B;
+    --border: rgba(148,163,184, 0.15);
+    --input: rgba(148,163,184, 0.15);
+    --ring: #6B9CFF;
+    --sidebar: #FFFFFF;
+    --sidebar-foreground: #0F172A;
+    --sidebar-border: rgba(148,163,184, 0.12);
+    --sidebar-accent: rgba(107,156,255, 0.08);
+    --sidebar-accent-foreground: #6B9CFF;
+  }
+
+  .dark {
+    --background: #17212F;
+    --foreground: #F8FAFC;
+    --card: #223247;
+    --card-foreground: #F8FAFC;
+    --popover: #223247;
+    --popover-foreground: #F8FAFC;
+    --primary: #5BC0BE;
+    --primary-foreground: #17212F;
+    --accent: #6B9CFF;
+    --accent-foreground: #17212F;
+    --secondary: #1D2A3B;
+    --secondary-foreground: #F8FAFC;
+    --muted: #1D2A3B;
+    --muted-foreground: #CBD5E1;
+    --destructive: #E74C4C;
+    --destructive-foreground: #F8FAFC;
+    --border: rgba(255, 255, 255, 0.08);
+    --input: rgba(255, 255, 255, 0.08);
+    --ring: #6B9CFF;
+    --sidebar: #1B2838;
+    --sidebar-foreground: #F8FAFC;
+    --sidebar-border: rgba(255, 255, 255, 0.06);
+    --sidebar-accent: rgba(91,192,190, 0.1);
+    --sidebar-accent-foreground: #6B9CFF;
+    --success: #6BCB77;
+    --warning: #F4B860;
+    --danger: #E74C4C;
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+    min-width: 0; 
+  }
+  
+  body {
+    background-color: var(--background);
+    background-image: 
+      linear-gradient(180deg, #FAFCFF 0%, #F7FBFF 50%, #F5FAFF 100%),
+      radial-gradient(circle at top left, rgba(91,192,190,.06), transparent 35%),
+      radial-gradient(circle at top right, rgba(107,156,255,.06), transparent 40%),
+      radial-gradient(circle at bottom left, rgba(91,192,190,.04), transparent 35%);
+    background-attachment: fixed;
+    color: var(--foreground);
+    font-feature-settings: "rlig" 1, "calt" 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+  
+  .dark body {
+    background-image: 
+      radial-gradient(circle at top right, rgba(91,192,190,.04), transparent 40%),
+      radial-gradient(circle at bottom left, rgba(107,156,255,.04), transparent 40%);
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active,
+  textarea:-webkit-autofill,
+  textarea:-webkit-autofill:hover,
+  textarea:-webkit-autofill:focus,
+  select:-webkit-autofill,
+  select:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--foreground) !important;
+    -webkit-box-shadow: 0 0 0px 1000px var(--card) inset !important;
+    transition: background-color 5000s ease-in-out 0s !important;
+  }
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(100,116,139, 0.2); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(100,116,139, 0.35); }
+
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slide-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes scale-in { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+@keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+
+.animate-fade { animation: fade 300ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-slide-up { animation: slide-up 400ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-scale-in { animation: scale-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-fade-in-up { animation: slide-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+.text-page-title { @apply text-2xl md:text-[32px] font-bold tracking-tight; }
+.text-section-title { @apply text-lg md:text-xl font-semibold tracking-tight; }
+.text-card-title { @apply text-[15px] font-semibold; }
+.text-primary-value { @apply text-2xl md:text-[32px] font-bold tracking-tight; }
+.text-body { @apply text-sm leading-relaxed; }
+.text-small { @apply text-xs; }
+
+.premium-card {
+  background: linear-gradient(135deg, rgba(255,255,255,.98), rgba(245,250,255,.95));
+  border: 1px solid rgba(148,163,184, 0.12);
+  border-radius: var(--radius-card);
+  box-shadow: 0 1px 3px rgba(100,116,139, 0.04), 0 8px 24px rgba(100,116,139, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1), transform 300ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease;
+}
+
+.premium-card:hover {
+  box-shadow: 0 2px 4px rgba(100,116,139, 0.04), 0 12px 32px rgba(100,116,139, 0.12);
+  transform: translateY(-2px);
+  border-color: rgba(148,163,184, 0.2);
+}
+
+.dark .premium-card {
+  background: linear-gradient(135deg, #223247, #1E2D3F);
+  border-color: rgba(255,255,255, 0.06);
+  box-shadow: 0 1px 3px rgba(0,0,0, 0.1), 0 8px 24px rgba(0,0,0, 0.15);
+  backdrop-filter: none;
+}
+
+.dark .premium-card:hover {
+  box-shadow: 0 2px 4px rgba(0,0,0, 0.1), 0 12px 32px rgba(0,0,0, 0.2);
+  border-color: rgba(255,255,255, 0.1);
+}
+
+.premium-table-header { background: rgba(107,156,255, 0.04); }
+.premium-table-row { transition: background-color 150ms ease; }
+.premium-table-row:hover { background: rgba(107,156,255, 0.03); }
+.dark .premium-table-header { background: rgba(107,156,255, 0.06); }
+.dark .premium-table-row:hover { background: rgba(107,156,255, 0.04); }
+
+.sidebar-item {
+  border-radius: var(--radius-sidebar-item);
+  transition: background-color 200ms ease, color 200ms ease, box-shadow 200ms ease, transform 150ms ease;
+  @apply px-3 py-2 md:py-2; 
+}
+
+.sidebar-item:hover { background: rgba(107,156,255, 0.06); }
+
+.sidebar-item.active {
+  background: linear-gradient(135deg, rgba(91,192,190,0.15), rgba(107,156,255,0.15));
+  box-shadow: 0 4px 12px rgba(107,156,255, 0.08);
+  color: #0F172A;
+  font-weight: 600;
+}
+.sidebar-item.active svg { color: #6B9CFF; }
+
+.dark .sidebar-item:hover { background: rgba(107,156,255, 0.08); }
+.dark .sidebar-item.active {
+  background: linear-gradient(135deg, rgba(91,192,190,0.15), rgba(107,156,255,0.15));
+  color: #F8FAFC;
+}
+
+@keyframes slide-in-from-right {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.animate-slide-in-from-right {
+  animation: slide-in-from-right 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes slide-up-mobile {
+  from { transform: translateY(100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.animate-slide-up-mobile {
+  animation: slide-up-mobile 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.sticky-form-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  background: rgba(255,255,255,0.8);
+}
+
+.dark .sticky-form-footer {
+  background: rgba(23,33,47,0.9);
+}
+
+@media (max-width: 640px) {
+  [data-sonner-toaster] {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    bottom: 16px !important;
+  }
+  [data-sonner-toaster] > li {
+    width: calc(100vw - 32px) !important;
+  }
+}
+
+@media print {
+  body { background: white !important; background-image: none !important; }
+  aside, header, footer, .no-print, .fixed, .space-y-8 > :not(#printable-invoice) { display: none !important; }
+  #printable-invoice { box-shadow: none !important; border: none !important; width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
+  * { animation: none !important; transition: none !important; }
+}
+
+.hide-scrollbar::-webkit-scrollbar { display: none; }
+.hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+.clip-slant-after {
+  clip-path: polygon(15% 0, 100% 0, 100% 100%, 0 100%);
+}
+/* â”€â”€ Native App Feel â”€â”€â”€â”€â”€â”€â”€ */
+body {
+  /* Ù…Ù†Ø¹ Ø§Ù„Ù€ Pull-to-refresh ÙˆØ§Ù„Ù€ Rubber band effect */
+  overscroll-behavior-y: none;
+  /* Ø¥Ø²Ø§Ù„Ø© Ø§Ù„Ù€ Tap Highlight Ø§Ù„Ø£Ø²Ø±Ù‚ Ø¹Ù„Ù‰ Ø§Ù„Ù…ÙˆØ¨Ø§ÙŠÙ„ */
+  -webkit-tap-highlight-color: transparent;
+  /* Ù…Ù†Ø¹ ØªØ­Ø¯ÙŠØ¯ Ø§Ù„Ù†ØµÙˆØµ Ø¨Ø§Ù„ØºÙ„Ø· (Ø²ÙŠ Ø§Ù„Ù€ Native Apps) */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Ø§Ù„Ø³Ù…Ø§Ø­ Ø¨ØªØ­Ø¯ÙŠØ¯ Ø§Ù„Ù†ØµÙˆØµ ÙÙŠ Ø§Ù„ÙÙˆØ±Ù…Ø² Ø¨Ø³ */
+input, textarea, [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+================================================================================================
+FILE: src/app/layout.tsx
+================================================================================================
+// src/app/layout.tsx
+import type { Metadata, Viewport } from "next"
+import { Inter } from "next/font/google"
+import "./globals.css"
+import { Providers } from "@/components/providers"
+import { ThemeScript } from "@/components/theme-script"
+
+const inter = Inter({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-inter",
+})
+
+// âœ¨ Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø§Ù„Ù€ PWA ÙˆØ§Ù„Ù€ SEO Ø§Ù„Ø£Ø³Ø§Ø³ÙŠØ©
+export const metadata: Metadata = {
+  title: "Nexora Pro",
+  description: "Premium Medical & Clinic Management System",
+  // Ø¥Ø¹Ø¯Ø§Ø¯Ø§Øª Ø§Ù„Ù€ Open Graph Ù„Ù„Ø±Ø¦ÙŠØ³ÙŠØ©
+  openGraph: {
+    title: "Nexora Pro - Medical Clinic Management",
+    description: "Premium Medical & Clinic Management System",
+    type: "website",
+    locale: "en_US",
+    siteName: "Nexora Pro",
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Nexora Pro",
+  },
+}
+
+export const viewport: Viewport = {
+  themeColor: "#5BC0BE",
+}
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode
+}>) {
+  return (
+    <html lang="en" dir="ltr" suppressHydrationWarning>
+      <head>
+        <link rel="icon" href="/icon.png?v=2" />
+        <link rel="apple-touch-icon" href="/icons/icon-192x192.png" />
+      </head>
+      <body className={`${inter.variable} font-sans antialiased`}>
+        <ThemeScript />
+        <Providers>{children}</Providers>
+      </body>
+    </html>
+  )
+}
+[MISSING] tailwind.config.ts
+[MISSING] tailwind.config.js
+[MISSING] tailwind.config.mjs
+
+================================================================================================
+FILE: src/components/ui/button.tsx
+================================================================================================
+// components/ui/button.tsx
+import * as React from "react"
+import { Slot } from "@radix-ui/react-slot"
+import { cva, type VariantProps } from "class-variance-authority"
+import { cn } from "@/lib/utils"
+import { Loader2 } from "lucide-react"
+
+const buttonVariants = cva(
+  "inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-all duration-200 ease-out rounded-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98] relative overflow-hidden",
+  {
+    variants: {
+      variant: {
+        default: "bg-gradient-to-br from-[#5BC0BE] to-[#6B9CFF] text-white shadow-[0_4px_12px_rgba(107,156,255,0.20)] hover:-translate-y-[1px] hover:shadow-[0_8px_20px_rgba(107,156,255,0.30)]",
+        destructive: "bg-gradient-to-br from-red-500 to-red-600 text-white shadow-[0_4px_12px_rgba(239,68,68,0.20)] hover:-translate-y-[1px] hover:shadow-[0_8px_20px_rgba(239,68,68,0.30)]",
+        outline: "border border-input bg-white/80 dark:bg-[#223247]/50 backdrop-blur-sm hover:bg-white dark:hover:bg-[#223247] hover:text-foreground shadow-sm hover:shadow-md",
+        secondary: "bg-secondary/80 dark:bg-[#223247] text-secondary-foreground hover:bg-secondary dark:hover:bg-[#2A3B4E] shadow-sm",
+        ghost: "hover:bg-muted hover:text-foreground",
+        link: "text-premium-blue underline-offset-4 hover:underline",
+      },
+      size: {
+        default: "h-10 px-4 py-2",
+        sm: "h-9 px-3 text-xs",
+        lg: "h-11 px-8",
+        icon: "h-10 w-10",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+      size: "default",
+    },
+  }
+)
+
+export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
+  asChild?: boolean
+  isLoading?: boolean
+}
+
+const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
+  ({ className, variant, size, asChild = false, isLoading = false, children, ...props }, ref) => {
+    const Comp = asChild ? Slot : "button"
+    return (
+      <Comp 
+        className={cn(buttonVariants({ variant, size, className }))} 
+        ref={ref} 
+        disabled={isLoading || props.disabled}
+        {...props}
+      >
+        {isLoading ? (
+          <>
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            <span className="opacity-70">{children}</span>
+          </>
+        ) : (
+          children
+        )}
+      </Comp>
+    )
+  }
+)
+Button.displayName = "Button"
+
+export { Button, buttonVariants }
+
+================================================================================================
+FILE: src/components/ui/input.tsx
+================================================================================================
+import * as React from "react"
+import { cn } from "@/lib/utils"
+
+export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {}
+
+const Input = React.forwardRef<HTMLInputElement, InputProps>(
+  ({ className, type, ...props }, ref) => {
+    return (
+      <input
+        type={type}
+        className={cn(
+          "flex h-10 w-full rounded-[12px] border border-input bg-card px-4 py-2 text-sm text-foreground shadow-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:border-[#6B9CFF] focus-visible:shadow-[0_0_0_4px_rgba(107,156,255,0.12)] hover:border-muted-foreground/30 disabled:cursor-not-allowed disabled:opacity-50 transition-[border-color,box-shadow,opacity] duration-200",
+          "aria-[invalid=true]:border-danger aria-[invalid=true]:focus-visible:shadow-[0_0_0_4px_rgba(239,68,68,0.12)] aria-[invalid=true]:focus-visible:border-danger",
+          className
+        )}
+        ref={ref}
+        {...props}
+      />
+    )
+  }
+)
+Input.displayName = "Input"
+
+export { Input }
+
+================================================================================================
+FILE: src/components/ui/card.tsx
+================================================================================================
+// components/ui/card.tsx
+import * as React from "react"
+import { cn } from "@/lib/utils"
+
+const Card = React.forwardRef<
+  HTMLDivElement,
+  React.HTMLAttributes<HTMLDivElement>
+>(({ className, ...props }, ref) => (
+  <div
+    ref={ref}
+    className={cn(
+      "premium-card text-card-foreground",
+      className
+    )}
+    {...props}
+  />
+))
+Card.displayName = "Card"
+
+const CardHeader = React.forwardRef<
+  HTMLDivElement,
+  React.HTMLAttributes<HTMLDivElement>
+>(({ className, ...props }, ref) => (
+  <div
+    ref={ref}
+    className={cn("flex flex-col space-y-1.5 p-6 pb-4", className)}
+    {...props}
+  />
+))
+CardHeader.displayName = "CardHeader"
+
+const CardTitle = React.forwardRef<
+  HTMLParagraphElement,
+  React.HTMLAttributes<HTMLHeadingElement>
+>(({ className, ...props }, ref) => (
+  <h3
+    ref={ref}
+    className={cn(
+      "text-card-title leading-none tracking-tight",
+      className
+    )}
+    {...props}
+  />
+))
+CardTitle.displayName = "CardTitle"
+
+const CardDescription = React.forwardRef<
+  HTMLParagraphElement,
+  React.HTMLAttributes<HTMLParagraphElement>
+>(({ className, ...props }, ref) => (
+  <p
+    ref={ref}
+    className={cn("text-body text-muted-foreground", className)}
+    {...props}
+  />
+))
+CardDescription.displayName = "CardDescription"
+
+const CardContent = React.forwardRef<
+  HTMLDivElement,
+  React.HTMLAttributes<HTMLDivElement>
+>(({ className, ...props }, ref) => (
+  <div ref={ref} className={cn("p-6 pt-0", className)} {...props} />
+))
+CardContent.displayName = "CardContent"
+
+const CardFooter = React.forwardRef<
+  HTMLDivElement,
+  React.HTMLAttributes<HTMLDivElement>
+>(({ className, ...props }, ref) => (
+  <div
+    ref={ref}
+    className={cn("flex items-center p-6 pt-0", className)}
+    {...props}
+  />
+))
+CardFooter.displayName = "CardFooter"
+
+export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent }
+
+================================================================================================
+FILE: src/components/ui/dialog.tsx
+================================================================================================
+// components/ui/dialog.tsx
+"use client"
+
+import * as React from "react"
+import * as DialogPrimitive from "@radix-ui/react-dialog"
+import { X } from "lucide-react"
+import { cn } from "@/lib/utils"
+
+const Dialog = DialogPrimitive.Root
+const DialogTrigger = DialogPrimitive.Trigger
+const DialogPortal = DialogPrimitive.Portal
+const DialogClose = DialogPrimitive.Close
+
+const DialogOverlay = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Overlay>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Overlay
+    ref={ref}
+    className={cn(
+      "fixed inset-0 z-50 bg-black/40 backdrop-blur-[6px] data-[state=open]:animate-fade data-[state=closed]:animate-fade data-[state=closed]:reverse",
+      className
+    )}
+    {...props}
+  />
+))
+DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
+
+const DialogContent = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
+>(({ className, children, ...props }, ref) => (
+  <DialogPortal>
+    <DialogOverlay />
+    <DialogPrimitive.Content
+      ref={ref}
+      className={cn(
+        "fixed z-50 grid w-full gap-4 bg-card border border-border shadow-xl duration-300",
+        "bottom-0 left-0 right-0 max-h-[95vh] rounded-t-[24px] p-6 animate-slide-up-mobile",
+        "sm:left-[50%] sm:top-[50%] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:max-w-lg sm:rounded-[var(--radius-dialog)] sm:data-[state=open]:animate-scale-in sm:data-[state=closed]:animate-scale-in sm:data-[state=closed]:reverse",
+        className
+      )}
+      {...props}
+    >
+      {children}
+      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-full p-1.5 opacity-70 ring-offset-background transition-all hover:opacity-100 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
+        <X className="h-4 w-4" />
+        <span className="sr-only">Close</span>
+      </DialogPrimitive.Close>
+    </DialogPrimitive.Content>
+  </DialogPortal>
+))
+DialogContent.displayName = DialogPrimitive.Content.displayName
+
+const DialogHeader = ({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) => (
+  <div
+    className={cn(
+      "flex flex-col space-y-1.5 text-left sm:text-left",
+      className
+    )}
+    {...props}
+  />
+)
+DialogHeader.displayName = "DialogHeader"
+
+const DialogFooter = ({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) => (
+  <div
+    className={cn(
+      "flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2 pt-4 border-t border-border/50 mt-2",
+      className
+    )}
+    {...props}
+  />
+)
+DialogFooter.displayName = "DialogFooter"
+
+const DialogTitle = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Title>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Title
+    ref={ref}
+    className={cn(
+      "text-lg sm:text-section-title leading-none tracking-tight font-semibold",
+      className
+    )}
+    {...props}
+  />
+))
+DialogTitle.displayName = DialogPrimitive.Title.displayName
+
+const DialogDescription = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Description>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Description
+    ref={ref}
+    className={cn("text-body text-muted-foreground", className)}
+    {...props}
+  />
+))
+DialogDescription.displayName = DialogPrimitive.Description.displayName
+
+export {
+  Dialog,
+  DialogPortal,
+  DialogOverlay,
+  DialogClose,
+  DialogTrigger,
+  DialogContent,
+  DialogHeader,
+  DialogFooter,
+  DialogTitle,
+  DialogDescription,
+}
+
+================================================================================================
+FILE: src/components/ui/badge.tsx
+================================================================================================
+import * as React from "react"
+import { cva, type VariantProps } from "class-variance-authority"
+import { cn } from "@/lib/utils"
+
+const badgeVariants = cva(
+  "inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
+  {
+    variants: {
+      variant: {
+        default: "bg-primary/10 text-primary hover:bg-primary/15",
+        secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+        destructive: "bg-destructive/10 text-destructive hover:bg-destructive/15",
+        outline: "text-foreground border border-border hover:bg-muted",
+        success: "bg-success/10 text-success hover:bg-success/15",
+        warning: "bg-warning/10 text-warning hover:bg-warning/15",
+        accent: "bg-accent/10 text-accent hover:bg-accent/15",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+    },
+  }
+)
+
+export interface BadgeProps
+  extends React.HTMLAttributes<HTMLDivElement>,
+    VariantProps<typeof badgeVariants> {}
+
+function Badge({ className, variant, ...props }: BadgeProps) {
+  return (
+    <div className={cn(badgeVariants({ variant }), className)} {...props} />
+  )
+}
+
+export { Badge, badgeVariants }
+[MISSING] src/components/ui/tabs.tsx
+
+================================================================================================
+FILE: src\app\(dashboard)\admin\activation-codes\page.tsx
+================================================================================================
+import { getActivationCodes, getActivePlansForCodes } from "@/lib/actions/admin"
+import { GenerateCodeForm } from "@/components/admin/generate-code-form"
+import { ActivationCodesClient } from "@/components/admin/activation-codes-client"
+
+export default async function ActivationCodesPage() {
+  const [codes, plans] = await Promise.all([
+    getActivationCodes(),
+    getActivePlansForCodes(),
+  ])
+
+  return (
+    <div className="p-6 md:p-8 space-y-8 max-w-[1600px] mx-auto">
+      <div className="flex items-center justify-between">
+        <h1 className="text-3xl font-bold tracking-tight">Activation Codes</h1>
+        <span className="text-sm text-muted-foreground">{codes.length} total</span>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Left: Generate Form */}
+        <div className="bg-white dark:bg-[#1E293B] rounded-xl shadow-sm border border-slate-200 dark:border-slate-700/50 p-6 h-fit">
+          <h2 className="text-xl font-bold mb-4">Generate New Code</h2>
+          <GenerateCodeForm plans={plans} />
+        </div>
+
+        {/* Right: Codes List with Search/Filter/Sort */}
+        <div className="bg-white dark:bg-[#1E293B] rounded-xl shadow-sm border border-slate-200 dark:border-slate-700/50 p-6 overflow-hidden">
+          <h2 className="text-xl font-bold mb-4">Code Management</h2>
+          <ActivationCodesClient codes={codes as any} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+================================================================================================
+FILE: src\app\api\allergies\search\route.ts
+================================================================================================
+import { NextRequest, NextResponse } from "next/server"
+import { prisma } from "@/lib/db"
+import { rankAndSort } from "@/lib/search-ranking"
+
+export async function GET(req: NextRequest) {
+  const query = req.nextUrl.searchParams.get("q")
+  if (!query || query.length < 1) return NextResponse.json([])
+
+  try {
+    // Fetch more results for better ranking coverage
+    const allergies = await prisma.allergyDict.findMany({
+      where: { name: { contains: query, mode: "insensitive" } },
+      select: { id: true, name: true, category: true },
+      take: 100,
+    })
+    
+    // Rank and return top results
+    const ranked = rankAndSort(allergies, query, item => item.name || "")
+    return NextResponse.json(ranked.slice(0, 15))
+  } catch (error) {
+    console.error("Allergy Search Error:", error)
+    return NextResponse.json([], { status: 500 })
+  }
+}
+
+================================================================================================
+FILE: src\app\api\upload\route.ts
+================================================================================================
+import { v2 as cloudinary } from "cloudinary"
+import { NextResponse } from "next/server"
+import { auth } from "@/lib/auth"
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+})
+
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ðŸ”’ SECURITY FIX: Ù‚Ø¨Ù„ ÙƒØ¯Ù‡ Ø§Ù„Ù…Ù„Ù Ø¨ÙŠØªÙ‚Ø¨Ù„ Ø¨Ø£ÙŠ Ù…Ø­ØªÙˆÙ‰ â€” Ø§Ù„ÙØ­Øµ Ø§Ù„ÙˆØ­ÙŠØ¯
+// ÙƒØ§Ù† Ø¹Ù„Ù‰ Ø§Ù…ØªØ¯Ø§Ø¯ Ø§Ù„Ø§Ø³Ù… (ÙˆØ§Ù„Ù„ÙŠ Ø¨ÙŠÙƒØªØ¨ Ø§Ù„Ø§Ù…ØªØ¯Ø§Ø¯ Ù‡Ùˆ Ø§Ù„Ù„ÙŠ Ø¨ÙŠØ¨Ø¹Øª Ø§Ù„Ù…Ù„Ù Ù…Ø´ Ù…Ø­ØªÙˆØ§Ù‡).
+// Ø¯Ù„ÙˆÙ‚ØªÙŠ ÙÙŠ ÙØ­ØµÙŠÙ† Ø­Ù‚ÙŠÙ‚ÙŠÙŠÙ†:
+//   1) Ø§Ù„ØµÙˆØ±: Ø¨Ù†ØªØ£ÙƒØ¯ Ù…Ù† Ø§Ù„Ù€ magic bytes Ø¬ÙˆÙ‡ Ø§Ù„Ù…Ù„Ù Ù†ÙØ³Ù‡ (Ù…Ø´ Ù…Ù† Ø§Ù„Ø§Ø³Ù…)
+//   2) Ø§Ù„Ù…Ø³ØªÙ†Ø¯Ø§Øª: allowlist ØµØ±ÙŠØ­Ø© â€” Ø£ÙŠ Ø­Ø§Ø¬Ø© ØªØ§Ù†ÙŠØ© ØªØ±Ø¬Ø¹ 400
+// Ø¯Ù‡ Ø¨ÙŠÙ…Ù†Ø¹ Ø±ÙØ¹ .html / .svg / .exe / Ø³ÙƒØ±ÙŠØ¨ØªØ§Øª Ù…Ù…ÙƒÙ† ØªØªØ®Ø¯Ù… ÙƒÙ€ XSS
+// Ø£Ùˆ hosting Ù„Ù…Ù„ÙØ§Øª Ø¶Ø§Ø±Ø© Ø¹Ù„Ù‰ Ø­Ø³Ø§Ø¨ Cloudinary Ø¨ØªØ§Ø¹Ùƒ.
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+
+function detectImageType(buf: Buffer): string | null {
+  if (buf.length < 12) return null
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpg"
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "png"
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return "gif"
+  if (buf[0] === 0x42 && buf[1] === 0x4d) return "bmp"
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") return "webp"
+  return null
+}
+
+const ALLOWED_DOC_EXTS = ["pdf", "doc", "docx", "xls", "xlsx", "csv", "txt"]
+
+export async function POST(request: Request) {
+  const session = await auth()
+  if (!session?.user?.id || !session.user.clinicId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  try {
+    const formData = await request.formData()
+    const file = formData.get("file") as File
+
+    if (!file) {
+      return NextResponse.json({ error: "No file provided" }, { status: 400 })
+    }
+
+    const MAX_SIZE = 50 * 1024 * 1024
+    if (file.size > MAX_SIZE) {
+      return NextResponse.json({ error: "File too large. Maximum size is 50MB." }, { status: 400 })
+    }
+
+    const bytes = await file.arrayBuffer()
+    const buffer = Buffer.from(bytes)
+
+    // ðŸ”’ SECURITY FIX: Ù†ÙˆØ¹ Ø§Ù„Ù…Ù„Ù ÙŠØªØ­Ø¯Ø¯ Ù…Ù† Ù…Ø­ØªÙˆØ§Ù‡ Ø§Ù„Ø­Ù‚ÙŠÙ‚ÙŠ (Ù…Ø´ Ù…Ù† Ø§Ù„Ø§Ø³Ù…)
+    const sniffedImageType = detectImageType(buffer)
+    const ext = file.name.split(".").pop()?.toLowerCase() || ""
+
+    let resourceType: "image" | "raw"
+    if (sniffedImageType) {
+      resourceType = "image"
+    } else if (ALLOWED_DOC_EXTS.includes(ext)) {
+      resourceType = "raw"
+    } else {
+      return NextResponse.json(
+        { error: "File type not allowed. Allowed: images (jpg, png, gif, webp, bmp) or documents (pdf, doc, docx, xls, xlsx, csv, txt)." },
+        { status: 400 }
+      )
+    }
+
+    // ðŸ”’ SECURITY FIX: ØªÙ†Ø¶ÙŠÙ Ø§Ø³Ù… Ø§Ù„Ù…Ù„Ù Ù‚Ø¨Ù„ Ø§Ø³ØªØ®Ø¯Ø§Ù…Ù‡ ÙÙŠ Ø§Ù„Ù€ public_id
+    const safeName =
+      file.name.replace(/\.[^/.]+$/, "").replace(/[^\w\-]/g, "_").slice(0, 80) || "file"
+
+    // FIX: Scoped upload folder to the specific clinic to enforce tenant isolation
+    const clinicFolder = `clinic_${session.user.clinicId}`
+
+    const result = await new Promise((resolve, reject) => {
+      cloudinary.uploader
+        .upload_stream(
+          {
+            resource_type: resourceType,
+            folder: clinicFolder,
+            public_id: `${Date.now()}_${safeName}`,
+          },
+          (error, result) => {
+            if (error) reject(error)
+            else resolve(result)
+          }
+        )
+        .end(buffer)
+    })
+
+    const uploadResult = result as any
+    return NextResponse.json({
+      url: uploadResult.secure_url,
+      resourceType,
+      format: uploadResult.format,
+      size: uploadResult.bytes,
+    })
+  } catch (error) {
+    console.error("Cloudinary Upload Error:", error)
+    return NextResponse.json({ error: "Failed to upload file" }, { status: 500 })
+  }
+}
+
+================================================================================================
+FILE: src\components\gallery\shareable-graphic.tsx
+================================================================================================
+"use client"
+
+import { useRef } from "react"
+import html2canvas from "html2canvas"
+
+interface ShareableGraphicProps {
+  beforeSrc: string
+  afterSrc: string
+  clinicName: string
+  clinicLogo?: string | null
+}
+
+export function ShareableGraphic({ beforeSrc, afterSrc, clinicName, clinicLogo }: ShareableGraphicProps) {
+  const graphicRef = useRef<HTMLDivElement>(null)
+
+  const handleDownload = async () => {
+    if (!graphicRef.current) return
+
+    const canvas = await html2canvas(graphicRef.current, {
+      scale: 2, // Ø¬ÙˆØ¯Ø© Ø¹Ø§Ù„ÙŠØ©
+      useCORS: true, // Ø¹Ø´Ø§Ù† ÙŠÙ‚Ø¯Ø± ÙŠÙ‚Ø±Ø£ ØµÙˆØ± Ø§Ù„Ù€ Cloudinary
+      backgroundColor: "#ffffff",
+    })
+    const link = document.createElement("a")
+    link.download = `before-after-${clinicName.replace(/\s+/g, '-')}.png`
+    link.href = canvas.toDataURL("image/png")
+    link.click()
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Ø²Ø±Ø§Ø± Ø§Ù„ØªØ­Ù…ÙŠÙ„ */}
+      <button
+        onClick={handleDownload}
+        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5BC0BE] to-[#6B9CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:-translate-y-0.5 transition-all"
+      >
+        ðŸ“¥ Download for Social Media
+      </button>
+
+      {/* âœ… Ø§Ù„ØªØµÙ…ÙŠÙ… Ø§Ù„Ù„ÙŠ Ù‡ÙŠØªØ±Ø³Ù… ÙƒØµÙˆØ±Ø© (Hidden Layout Ø¹Ø´Ø§Ù† Ù…ÙŠØ¨Ø§Ù†Ø´ ÙÙŠ Ø§Ù„ØµÙØ­Ø© Ù…Ø¯Ù…Ø§Ø±) */}
+      <div className="absolute left-[-9999px] top-[-9999px]">
+        <div 
+          ref={graphicRef} 
+          style={{ 
+            width: "1080px", 
+            height: "1080px", 
+            padding: "40px", 
+            backgroundColor: "#ffffff", 
+            fontFamily: "'Cairo', sans-serif",
+            display: "flex",
+            flexDirection: "column",
+            gap: "20px"
+          }}
+        >
+          {/* Header with Logo & Clinic Name */}
+          <div style={{ display: "flex", alignItems: "center", gap: "20px", marginBottom: "10px" }}>
+            {clinicLogo && <img src={clinicLogo} style={{ width: "80px", height: "80px", borderRadius: "50%", objectFit: "cover" }} />}
+            <h1 style={{ fontSize: "48px", fontWeight: "bold", color: "#0f766e", margin: 0 }}>{clinicName}</h1>
+          </div>
+
+          {/* Before & After Title */}
+          <div style={{ textAlign: "center", backgroundColor: "#0f766e", color: "white", padding: "15px", borderRadius: "12px" }}>
+            <h2 style={{ fontSize: "40px", margin: 0 }}>âœ¨ Before & After âœ¨</h2>
+          </div>
+
+          {/* Images Side by Side */}
+          <div style={{ display: "flex", gap: "20px", flex: 1 }}>
+            <div style={{ flex: 1, position: "relative" }}>
+              <img src={beforeSrc} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "16px" }} />
+              <div style={{ position: "absolute", bottom: "20px", left: "20px", backgroundColor: "rgba(0,0,0,0.6)", color: "white", padding: "8px 20px", borderRadius: "20px", fontSize: "24px" }}>Before</div>
+            </div>
+            <div style={{ flex: 1, position: "relative" }}>
+              <img src={afterSrc} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "16px" }} />
+              <div style={{ position: "absolute", bottom: "20px", right: "20px", backgroundColor: "#0f766e", color: "white", padding: "8px 20px", borderRadius: "20px", fontSize: "24px" }}>After</div>
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div style={{ textAlign: "center", color: "#94a3b8", fontSize: "20px", marginTop: "10px" }}>
+            Generated by Nexora 
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+================================================================================================
+FILE: src\components\super-admin\clinic-wizard.tsx
+================================================================================================
+// src/components/super-admin/clinic-wizard.tsx
+"use client"
+
+// âœ¨ NEW (Task 2): Ù…Ø¹Ø§Ù„Ø¬ Ø¥Ù†Ø´Ø§Ø¡ Ø¹ÙŠØ§Ø¯Ø© ÙƒØ§Ù…Ù„Ø© Ù…Ù† 9 Ø®Ø·ÙˆØ§Øª (Ø¨Ù…Ø§ ÙÙŠÙ‡Ø§ Ø®Ø·ÙˆØ© Ø§Ù„Ù…ÙŠØ²Ø§Øª).
+// Ø¨ÙŠØ³ØªØ®Ø¯Ù… Ù†ÙØ³ Ø§Ù„Ù€ UI primitives Ø§Ù„Ù…ÙˆØ¬ÙˆØ¯Ø© (Button/Input/Label/Card)
+// ÙˆÙ†ÙØ³ Ø£Ù„ÙˆØ§Ù† ÙˆØªÙ†Ø³ÙŠÙ‚Ø§Øª Ø§Ù„Ø³ÙˆØ¨Ø± Ø£Ø¯Ù…Ù†ØŒ ÙˆØ¨ÙŠØ¨Ø¹Øª ÙƒÙ„ Ø­Ø§Ø¬Ø© Ù„Ø³ÙŠØ±ÙØ± Ø£ÙƒØ´Ù† ÙˆØ§Ø­Ø¯
+// (createClinicComplete) Ø§Ù„Ù„ÙŠ Ø¨ÙŠØ­Ø· ÙƒÙ„ Ø­Ø§Ø¬Ø© ÙÙŠ transaction ÙˆØ§Ø­Ø¯Ø©.
+// Responsive + dark-mode safe Ø¨Ù†ÙØ³ Ø§Ù„Ù€ tokens Ø§Ù„Ù…Ø³ØªØ®Ø¯Ù…Ø© ÙÙŠ Ø¨Ø§Ù‚ÙŠ Ø§Ù„ØµÙØ­Ø§Øª.
+
+import { ChangeEvent, useMemo, useState, useTransition } from "react"
+import { useRouter } from "next/navigation"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Card, CardContent } from "@/components/ui/card"
+import { showError } from "@/components/shared/feedback-toast"
+import { createClinicComplete } from "@/lib/actions/clinic-provisioning"
+import { cn } from "@/lib/utils"
+import {
+  Building2, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus,
+  Loader2, Lock, MapPin, Plus, Settings2, ShieldCheck, SlidersHorizontal,
+  Stethoscope, Trash2, UserPlus, Users, ClipboardCheck,
+} from "lucide-react"
+import { FEATURES, FEATURE_CATEGORIES, type FeatureCategory } from "@/lib/features/catalog"
+
+type PlanOption = { id: string; name: string; slug: string; monthlyPrice: number }
+
+type PersonInput = {
+  fullName: string
+  email: string
+  phone: string
+  specialty?: string
+  degree?: string
+}
+
+type WorkingHour = { dayOfWeek: number; startTime: string; endTime: string; isClosed: boolean }
+
+const STEPS = [
+  { n: 1, label: "Clinic Info", icon: Building2 },
+  { n: 2, label: "Plan", icon: CreditCard },
+  { n: 3, label: "Administrator", icon: ShieldCheck },
+  { n: 4, label: "Doctors", icon: Stethoscope },
+  { n: 5, label: "Receptionists", icon: UserPlus },
+  { n: 6, label: "Branch", icon: MapPin },
+  { n: 7, label: "Settings", icon: Settings2 },
+  { n: 8, label: "Features", icon: SlidersHorizontal },
+  { n: 9, label: "Review", icon: ClipboardCheck },
+]
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+const PAYMENT_WORKFLOWS = [
+  { value: "PAY_BEFORE_VISIT", label: "Pay Before Visit" },
+  { value: "PAY_AFTER_VISIT", label: "Pay After Visit" },
+  { value: "SPLIT_PAYMENT", label: "Split Payment" },
+]
+
+// âœ¨ TASK 2 (Part 4): ÙƒØªØ§Ù„ÙˆØ¬ Ø§Ù„Ù…ÙŠØ²Ø§Øª Ù„Ø®Ø·ÙˆØ© 8 â€” ÙƒÙ„ ØºÙŠØ± Ø§Ù„Ø£Ø³Ø§Ø³ÙŠ Ù…ÙØ¹Ù‘Ù„ Ø§ÙØªØ±Ø§Ø¶ÙŠÙ‹Ø§.
+// Ø§Ù„Ø§Ø®ØªÙŠØ§Ø± Ø¨ÙŠØªØ­ÙˆÙ„ Ø¹Ù„Ù‰ Ø§Ù„Ø³ÙŠØ±ÙØ± Ù„Ù€ overrides ØµØ±ÙŠØ­Ø© **ÙÙ‚Ø· Ù„Ù„ÙØ±ÙˆÙ‚Ø§Øª** Ø¹Ù† Ø§ÙØªØ±Ø§Ø¶ÙŠ Ø§Ù„Ø®Ø·Ø©:
+//   - Ù…ÙŠØ²Ø© Ù…ØªØ§Ø­Ø© ÙÙŠ Ø§Ù„Ø®Ø·Ø© ÙˆØ³ÙŠØ¨Øª ON    â†’ Ø¨Ø¯ÙˆÙ† override (Ø¨ØªÙØ¶Ù„ Ø¨ØªØ§Ø¨Ø¹ Ø§Ù„Ø®Ø·Ø© Ù…Ø³ØªÙ‚Ø¨Ù„Ù‹Ø§)
+//   - Ù…ÙŠØ²Ø© Ù…ØªØ§Ø­Ø© ÙÙŠ Ø§Ù„Ø®Ø·Ø© ÙˆØ§ØªØ´Ø§Ù„Øª OFF â†’ override ØµØ±ÙŠØ­ OFF (Ø¥ÙŠÙ‚Ø§Ù Ù‚Ø§Ø·Ø¹)
+//   - Ù…ÙŠØ²Ø© Ù…Ø´ ÙÙŠ Ø§Ù„Ø®Ø·Ø© ÙˆØ§ØªØ´Øª ON       â†’ override ØµØ±ÙŠØ­ ON (ØªÙ…ÙƒÙŠÙ† ÙÙˆÙ‚ Ø§Ù„Ø®Ø·Ø©)
+//   - Ù…ÙŠØ²Ø© Ù…Ø´ ÙÙŠ Ø§Ù„Ø®Ø·Ø© ÙˆØ§ØªØ´Ø§Ù„Øª OFF    â†’ Ø¨Ø¯ÙˆÙ† override (Ø£ØµÙ„Ù‹Ø§ Ù…Ø´ Ù…ÙØ¹Ù‘Ù„Ø©)
+// Ø§Ù„Ù€ core features Ù…Ø´ Ø¨ØªØªØ¨Ø¹Øª Ø£ØµÙ„Ù‹Ø§ â€” Ø¯Ø§ÙŠÙ…Ù‹Ø§ Ù…ÙØ¹Ù‘Ù„Ø© (Â§14)ØŒ ÙˆØ¥ØºÙ„Ø§Ù‚ Ø§Ù„Ø§Ø¹ØªÙ…Ø§Ø¯ÙŠØ§Øª
+// Ø¨ÙŠØªÙ†ÙØ° Ø¹Ù„Ù‰ Ø§Ù„Ø³ÙŠØ±ÙØ± (Â§21) ÙÙ…Ø´ Ù…Ù…ÙƒÙ† ØªØ·Ù„Ø¹ ØªØ±ÙƒÙŠØ¨Ø© Ù…ÙƒØ³ÙˆØ±Ø© Ù…Ù† Ø§Ù„Ù€ wizard.
+const NON_CORE_FEATURES = FEATURES.filter((f) => !f.isCore)
+const CORE_FEATURES = FEATURES.filter((f) => f.isCore)
+const FEATURE_CATEGORY_ORDER: FeatureCategory[] = [
+  "CORE_PATIENT_MANAGEMENT",
+  "CLINIC_OPERATIONS",
+  "DOCTOR_STAFF_MANAGEMENT",
+  "CLINICAL",
+  "FINANCIAL",
+  "LABORATORY",
+  "COMMUNICATION_INTEGRATIONS",
+  "MANAGEMENT_ADMINISTRATION",
+]
+
+function defaultFeatureSelection(): Record<string, boolean> {
+  const out: Record<string, boolean> = {}
+  for (const f of NON_CORE_FEATURES) out[f.key] = true
+  return out
+}
+
+const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const phoneRe = /^[+\d][\d\s\-()]{5,19}$/
+
+function slugifyHint(name: string): string {
+  return name.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "")
+}
+
+function emptyPerson(): PersonInput {
+  return { fullName: "", email: "", phone: "" }
+}
+
+function defaultWorkingHours(): WorkingHour[] {
+  return DAY_NAMES.map((_, i) => ({ dayOfWeek: i, startTime: "09:00", endTime: "17:00", isClosed: false }))
+}
+
+const inputClass = "h-10 w-full rounded-xl border border-input bg-background px-3 text-sm shadow-sm placeholder:text-muted-foreground focus:outline-none focus:border-[#6B9CFF] focus:shadow-[0_0_0_4px_rgba(107,156,255,0.12)] transition-all"
+const selectClass = "h-10 px-4 py-2 text-sm font-medium rounded-xl bg-white/90 dark:bg-[#223247]/50 backdrop-blur-sm border border-input shadow-sm hover:border-[#6B9CFF]/50 transition-all focus:outline-none focus:border-[#6B9CFF] appearance-none cursor-pointer w-full"
+
+export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
+  const router = useRouter()
+  const [isPending, startTransition] = useTransition()
+  const [step, setStep] = useState(1)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [logoUploading, setLogoUploading] = useState(false)
+
+  // â”€â”€ Step 1: Clinic â”€â”€
+  const [name, setName] = useState("")
+  const [nameAr, setNameAr] = useState("")
+  const [slug, setSlug] = useState("")
+  const [phone, setPhone] = useState("")
+  const [email, setEmail] = useState("")
+  const [address, setAddress] = useState("")
+  const [logoUrl, setLogoUrl] = useState("")
+
+  // â”€â”€ Step 2: Plan â”€â”€
+  const [planId, setPlanId] = useState("")
+  const [billingCycle, setBillingCycle] = useState<"MONTHLY" | "YEARLY">("MONTHLY")
+  const [startWithTrial, setStartWithTrial] = useState(false)
+
+  // â”€â”€ Step 3: Admin â”€â”€
+  const [admin, setAdmin] = useState<PersonInput>(emptyPerson())
+
+  // â”€â”€ Steps 4/5: Staff â”€â”€
+  const [doctors, setDoctors] = useState<PersonInput[]>([])
+  const [doctorDraft, setDoctorDraft] = useState<PersonInput>(emptyPerson())
+  const [receptionists, setReceptionists] = useState<PersonInput[]>([])
+  const [receptionistDraft, setReceptionistDraft] = useState<PersonInput>(emptyPerson())
+
+  // â”€â”€ Step 6: Branch â”€â”€
+  const [branchName, setBranchName] = useState("Main Branch")
+  const [branchCode, setBranchCode] = useState("MAIN")
+  const [branchAddress, setBranchAddress] = useState("")
+  const [branchCity, setBranchCity] = useState("")
+  const [branchPhone, setBranchPhone] = useState("")
+  const [assignAllStaff, setAssignAllStaff] = useState(true)
+
+  // â”€â”€ Step 7: Settings â”€â”€
+  const [currency, setCurrency] = useState("EGP")
+  const [timezone, setTimezone] = useState("Africa/Cairo")
+  const [duration, setDuration] = useState("30")
+  const [paymentWorkflow, setPaymentWorkflow] = useState("PAY_AFTER_VISIT")
+  const [enableNotifications, setEnableNotifications] = useState(true)
+  const [workingHours, setWorkingHours] = useState<WorkingHour[]>(defaultWorkingHours())
+
+  // â”€â”€ Step 8: Features (Task 2) â”€â”€
+  const [featureSelection, setFeatureSelection] = useState<Record<string, boolean>>(defaultFeatureSelection)
+
+  const selectedPlan = plans.find((p) => p.id === planId)
+
+  const slugHint = useMemo(() => slugifyHint(name), [name])
+
+  function setErrorFor(key: string, message?: string) {
+    setErrors((prev) => {
+      const next = { ...prev }
+      if (message) next[key] = message
+      else delete next[key]
+      return next
+    })
+  }
+
+  function validatePerson(p: PersonInput, prefix: string): boolean {
+    let ok = true
+    if (p.fullName.trim().length < 2) { setErrorFor(`${prefix}.fullName`, "Name is required"); ok = false }
+    if (!emailRe.test(p.email.trim())) { setErrorFor(`${prefix}.email`, "Valid email is required"); ok = false }
+    else setErrorFor(`${prefix}.email`)
+    if (p.fullName.trim().length >= 2) setErrorFor(`${prefix}.fullName`)
+    if (p.phone.trim() && !phoneRe.test(p.phone.trim())) { setErrorFor(`${prefix}.phone`, "Invalid phone"); ok = false }
+    else setErrorFor(`${prefix}.phone`)
+    return ok
+  }
+
+  function validateStep(current: number): boolean {
+    let ok = true
+    if (current === 1) {
+      ok = true
+      if (name.trim().length < 2) { setErrorFor("clinic.name", "Clinic name is required"); ok = false } else setErrorFor("clinic.name")
+      if (email.trim() && !emailRe.test(email.trim())) { setErrorFor("clinic.email", "Invalid email"); ok = false } else setErrorFor("clinic.email")
+      if (phone.trim() && !phoneRe.test(phone.trim())) { setErrorFor("clinic.phone", "Invalid phone"); ok = false } else setErrorFor("clinic.phone")
+      if (slug.trim() && !/^[a-z0-9-]+$/.test(slug.trim())) { setErrorFor("clinic.slug", "Lowercase letters, numbers and dashes only"); ok = false } else setErrorFor("clinic.slug")
+    }
+    if (current === 2) {
+      ok = true
+      if (!planId) { setErrorFor("plan", "Please select a plan"); ok = false } else setErrorFor("plan")
+    }
+    if (current === 3) {
+      ok = validatePerson(admin, "admin")
+    }
+    if (current === 6) {
+      ok = true
+      if (branchName.trim().length < 2) { setErrorFor("branch.name", "Branch name is required"); ok = false } else setErrorFor("branch.name")
+      if (!/^[A-Za-z0-9_-]{1,10}$/.test(branchCode.trim())) { setErrorFor("branch.code", "Code: letters/numbers/dashes, max 10"); ok = false } else setErrorFor("branch.code")
+    }
+    if (current === 7) {
+      ok = true
+      const d = Number(duration)
+      if (!Number.isFinite(d) || d < 5 || d > 240) { setErrorFor("settings.duration", "Duration must be 5â€“240 minutes"); ok = false } else setErrorFor("settings.duration")
+      for (const h of workingHours) {
+        if (!h.isClosed && h.startTime >= h.endTime) {
+          setErrorFor(`settings.hours.${h.dayOfWeek}`, "End time must be after start time")
+          ok = false
+        } else setErrorFor(`settings.hours.${h.dayOfWeek}`)
+      }
+    }
+    return ok
+  }
+
+  function goNext() {
+    if (!validateStep(step)) return
+    setSubmitError(null)
+    setStep((s) => Math.min(9, s + 1))
+  }
+
+  function goBack() {
+    setSubmitError(null)
+    setStep((s) => Math.max(1, s - 1))
+  }
+
+  function addPerson(kind: "doctor" | "receptionist") {
+    const draft = kind === "doctor" ? doctorDraft : receptionistDraft
+    const prefix = kind === "doctor" ? "doctorDraft" : "receptionistDraft"
+    if (!validatePerson(draft, prefix)) return
+    if (kind === "doctor") {
+      setDoctors((list) => [...list, { ...draft, fullName: draft.fullName.trim(), email: draft.email.trim().toLowerCase() }])
+      setDoctorDraft(emptyPerson())
+    } else {
+      setReceptionists((list) => [...list, { ...draft, fullName: draft.fullName.trim(), email: draft.email.trim().toLowerCase() }])
+      setReceptionistDraft(emptyPerson())
+    }
+  }
+
+  function removePerson(kind: "doctor" | "receptionist", index: number) {
+    if (kind === "doctor") setDoctors((list) => list.filter((_, i) => i !== index))
+    else setReceptionists((list) => list.filter((_, i) => i !== index))
+  }
+
+  async function uploadLogo(file: File) {
+    setLogoUploading(true)
+    try {
+      const formData = new FormData()
+      formData.append("file", file)
+      const res = await fetch("/api/upload", { method: "POST", body: formData })
+      const data = await res.json()
+      if (!res.ok || !data?.url) {
+        showError("Upload Failed", data?.error || "Could not upload the logo.")
+        return
+      }
+      setLogoUrl(data.url)
+      showUploadOk()
+    } catch {
+      showError("Upload Failed", "Something went wrong while uploading.")
+    } finally {
+      setLogoUploading(false)
+    }
+  }
+
+  function showUploadOk() {
+    // feedback Ø¨Ø³ÙŠØ· Ø¨Ø¯ÙˆÙ† ØªÙˆØ³Øª Ø¥Ø¶Ø§ÙÙŠ â€” Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø© Ù†ÙØ³Ù‡Ø§ Ù‡ÙŠ Ø§Ù„ÙÙŠØ¯Ø¨Ø§Ùƒ
+  }
+
+  function buildPayload() {
+    return {
+      clinic: { name: name.trim(), nameAr: nameAr.trim(), slug: slug.trim(), phone: phone.trim(), email: email.trim(), address: address.trim(), logoUrl: logoUrl },
+      planId,
+      billingCycle,
+      startWithTrial,
+      admin: { fullName: admin.fullName.trim(), email: admin.email.trim().toLowerCase(), phone: admin.phone.trim() },
+      doctors: doctors.map((d) => ({ fullName: d.fullName.trim(), email: d.email.trim().toLowerCase(), phone: d.phone.trim(), specialty: d.specialty?.trim() || "", degree: d.degree?.trim() || "" })),
+      receptionists: receptionists.map((r) => ({ fullName: r.fullName.trim(), email: r.email.trim().toLowerCase(), phone: r.phone.trim() })),
+      branch: { name: branchName.trim(), code: branchCode.trim(), address: branchAddress.trim(), city: branchCity.trim(), phone: branchPhone.trim() },
+      settings: {
+        currency: currency.trim() || "EGP",
+        timezone: timezone.trim() || "Africa/Cairo",
+        defaultAppointmentDuration: Number(duration) || 30,
+        paymentWorkflow,
+        enableNotifications,
+      },
+      workingHours,
+      assignAllStaffToPrimaryBranch: assignAllStaff,
+      // âœ¨ TASK 2 (Part 4): Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ù…ÙŠØ²Ø§Øª Ø§Ù„Ø£ÙˆÙ„ÙŠ (ØºÙŠØ± Ø§Ù„Ø£Ø³Ø§Ø³ÙŠ ÙÙ‚Ø· â€” Ø§Ù„Ø£Ø³Ø§Ø³ÙŠ Ø¯Ø§ÙŠÙ…Ù‹Ø§ ON Ø¹Ù„Ù‰ Ø§Ù„Ø³ÙŠØ±ÙØ±)
+      features: { ...featureSelection },
+    }
+  }
+
+  function handleSubmit() {
+    // Ø§Ù„ØªØ­Ù‚Ù‚ Ø§Ù„Ù†Ù‡Ø§Ø¦ÙŠ Ù…Ù† ÙƒÙ„ Ø§Ù„Ø®Ø·ÙˆØ§Øª Ù‚Ø¨Ù„ Ø§Ù„Ø¥Ø±Ø³Ø§Ù„
+    for (const s of [1, 2, 3, 6, 7]) {
+      if (!validateStep(s)) {
+        setSubmitError("Please fix the highlighted fields before creating the clinic.")
+        return
+      }
+    }
+    setSubmitError(null)
+    startTransition(async () => {
+      const result = await createClinicComplete(buildPayload())
+      if (!result.success) {
+        setSubmitError(result.error || "Failed to create clinic.")
+        showError("Creation Failed", result.error || "Failed to create clinic.")
+        return
+      }
+      router.push(`/super-admin/clinics/${result.data?.clinicId}?created=1`)
+    })
+  }
+
+  const fieldError = (key: string) => errors[key] && (
+    <p className="text-xs text-red-600 mt-1">{errors[key]}</p>
+  )
+
+  return (
+    <div className="space-y-6">
+      {/* Step indicator */}
+      <div className="flex items-center gap-1 overflow-x-auto pb-2">
+        {STEPS.map((s, i) => (
+          <div key={s.n} className="flex items-center shrink-0">
+            <div
+              className={cn(
+                "flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-all",
+                step === s.n && "bg-[#6B9CFF]/10 border-[#6B9CFF]/40 text-[#6B9CFF]",
+                step > s.n && "bg-[#6BCB77]/10 border-[#6BCB77]/30 text-[#6BCB77]",
+                step < s.n && "bg-muted/30 border-border/50 text-muted-foreground"
+              )}
+            >
+              <div className={cn(
+                "h-6 w-6 rounded-full flex items-center justify-center text-[10px] font-bold border",
+                step === s.n && "bg-[#6B9CFF] text-white border-[#6B9CFF]",
+                step > s.n && "bg-[#6BCB77] text-white border-[#6BCB77]",
+                step < s.n && "bg-background border-border"
+              )}>
+                {step > s.n ? <Check className="h-3 w-3" /> : s.n}
+              </div>
+              <span className="hidden md:inline">{s.label}</span>
+            </div>
+            {i < STEPS.length - 1 && <ChevronRight className="h-3 w-3 mx-1 text-muted-foreground/50 shrink-0" />}
+          </div>
+        ))}
+      </div>
+
+      <Card className="premium-card border-none">
+        <CardContent className="p-6 space-y-5">
+          {/* â”€â”€ STEP 1: Clinic Information â”€â”€ */}
+          {step === 1 && (
+            <div className="space-y-5 animate-fade">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <Label htmlFor="clinic-name">Clinic Name *</Label>
+                  <Input id="clinic-name" className={cn("mt-2", inputClass)} value={name} onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)} placeholder="e.g. Al-Shifa Dental Clinic" />
+                  {fieldError("clinic.name")}
+                </div>
+                <div>
+                  <Label htmlFor="clinic-name-ar">Arabic Clinic Name</Label>
+                  <Input id="clinic-name-ar" className={cn("mt-2", inputClass)} value={nameAr} onChange={(e: ChangeEvent<HTMLInputElement>) => setNameAr(e.target.value)} placeholder="Ù…Ø«Ø§Ù„: Ø¹ÙŠØ§Ø¯Ø© Ø§Ù„Ø´ÙØ§Ø¡" dir="rtl" />
+                </div>
+                <div>
+                  <Label htmlFor="clinic-slug">Clinic Slug (URL)</Label>
+                  <Input id="clinic-slug" className={cn("mt-2", inputClass)} value={slug} onChange={(e: ChangeEvent<HTMLInputElement>) => setSlug(e.target.value)} placeholder={slugHint || "auto-generated"} />
+                  {!slug && slugHint && <p className="text-xs text-muted-foreground mt-1">Will default to: <span className="font-mono">{slugHint}</span></p>}
+                  {fieldError("clinic.slug")}
+                </div>
+                <div>
+                  <Label htmlFor="clinic-phone">Phone Number</Label>
+                  <Input id="clinic-phone" className={cn("mt-2", inputClass)} value={phone} onChange={(e: ChangeEvent<HTMLInputElement>) => setPhone(e.target.value)} placeholder="+20 100 000 0000" />
+                  {fieldError("clinic.phone")}
+                </div>
+                <div>
+                  <Label htmlFor="clinic-email">Email Address</Label>
+                  <Input id="clinic-email" type="email" className={cn("mt-2", inputClass)} value={email} onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)} placeholder="info@clinic.com" />
+                  {fieldError("clinic.email")}
+                </div>
+                <div>
+                  <Label htmlFor="clinic-address">Address</Label>
+                  <Input id="clinic-address" className={cn("mt-2", inputClass)} value={address} onChange={(e: ChangeEvent<HTMLInputElement>) => setAddress(e.target.value)} placeholder="Street, district" />
+                </div>
+              </div>
+
+              {/* Logo upload Ø¹Ø¨Ø± /api/upload Ø§Ù„Ù…ÙˆØ¬ÙˆØ¯Ø© (Cloudinary) */}
+              <div>
+                <Label>Clinic Logo</Label>
+                <div className="mt-2 flex items-center gap-4">
+                  {logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logoUrl} alt="Clinic logo preview" className="h-16 w-16 rounded-xl object-cover border border-border/50" />
+                  ) : (
+                    <div className="h-16 w-16 rounded-xl bg-muted/40 border border-dashed border-border flex items-center justify-center">
+                      <Building2 className="h-6 w-6 text-muted-foreground" />
+                    </div>
+                  )}
+                  <div>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <span className={cn(
+                        "inline-flex items-center gap-2 rounded-xl border border-input bg-background px-4 h-10 text-sm font-medium hover:border-[#6B9CFF]/50 transition-all",
+                        logoUploading && "opacity-50 pointer-events-none"
+                      )}>
+                        {logoUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+                        {logoUrl ? "Change Logo" : "Upload Logo"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/gif,image/webp"
+                        className="hidden"
+                        onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                          const f = e.target.files?.[0]
+                          if (f) uploadLogo(f)
+                        }}
+                      />
+                    </label>
+                    {logoUrl && (
+                      <Button variant="ghost" size="sm" className="ml-2 text-xs text-red-600" onClick={() => setLogoUrl("")}>
+                        Remove
+                      </Button>
+                    )}
+                    <p className="text-xs text-muted-foreground mt-1">JPG, PNG, GIF or WEBP</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* â”€â”€ STEP 2: Plan â”€â”€ */}
+          {step === 2 && (
+            <div className="space-y-5 animate-fade">
+              {plans.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No active plans found. Create a plan first from Plans management.</p>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-3">
+                  {plans.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => { setPlanId(p.id); setErrorFor("plan") }}
+                      className={cn(
+                        "text-left p-4 rounded-xl border transition-all",
+                        planId === p.id ? "border-[#6B9CFF] bg-[#6B9CFF]/5 shadow-[0_0_0_4px_rgba(107,156,255,0.12)]" : "border-border/50 hover:border-[#6B9CFF]/50 bg-muted/20"
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <p className="font-semibold text-foreground">{p.name}</p>
+                        {planId === p.id && <Check className="h-4 w-4 text-[#6B9CFF]" />}
+                      </div>
+                      <p className="text-sm text-muted-foreground mt-1">{p.monthlyPrice} EGP / month</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {fieldError("plan")}
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex bg-muted/50 p-1 rounded-lg border">
+                  {(["MONTHLY", "YEARLY"] as const).map((c) => (
+                    <Button key={c} variant={billingCycle === c ? "default" : "ghost"} size="sm" className="text-xs h-8 rounded-md" onClick={() => setBillingCycle(c)}>
+                      {c === "MONTHLY" ? "Monthly" : "Yearly"}
+                    </Button>
+                  ))}
+                </div>
+                <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+                  <input type="checkbox" className="h-4 w-4 rounded border-input" checked={startWithTrial} onChange={(e: ChangeEvent<HTMLInputElement>) => setStartWithTrial(e.target.checked)} />
+                  Start with a 7-day free trial instead
+                </label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The selected plan comes from the existing subscription system â€” its limits, features and prices are applied exactly as defined.
+              </p>
+            </div>
+          )}
+
+          {/* â”€â”€ STEP 3: Administrator â”€â”€ */}
+          {step === 3 && (
+            <div className="space-y-5 animate-fade">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <Label htmlFor="admin-name">Full Name *</Label>
+                  <Input id="admin-name" className={cn("mt-2", inputClass)} value={admin.fullName} onChange={(e: ChangeEvent<HTMLInputElement>) => setAdmin({ ...admin, fullName: e.target.value })} placeholder="e.g. Ahmed Hassan" />
+                  {fieldError("admin.fullName")}
+                </div>
+                <div>
+                  <Label htmlFor="admin-email">Email *</Label>
+                  <Input id="admin-email" type="email" className={cn("mt-2", inputClass)} value={admin.email} onChange={(e: ChangeEvent<HTMLInputElement>) => setAdmin({ ...admin, email: e.target.value })} placeholder="admin@clinic.com" />
+                  {fieldError("admin.email")}
+                </div>
+                <div>
+                  <Label htmlFor="admin-phone">Phone</Label>
+                  <Input id="admin-phone" className={cn("mt-2", inputClass)} value={admin.phone} onChange={(e: ChangeEvent<HTMLInputElement>) => setAdmin({ ...admin, phone: e.target.value })} placeholder="+20 100 000 0000" />
+                  {fieldError("admin.phone")}
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The administrator receives an invitation email to set their own password â€” no passwords are created or shared here.
+              </p>
+            </div>
+          )}
+
+          {/* â”€â”€ STEP 4: Doctors â”€â”€ */}
+          {step === 4 && (
+            <div className="space-y-5 animate-fade">
+              <div className="p-4 rounded-xl bg-muted/30 border border-border/50 grid gap-3 md:grid-cols-3">
+                <div>
+                  <Label>Full Name *</Label>
+                  <Input className={cn("mt-2", inputClass)} value={doctorDraft.fullName} onChange={(e: ChangeEvent<HTMLInputElement>) => setDoctorDraft({ ...doctorDraft, fullName: e.target.value })} placeholder="Dr. name" />
+                  {fieldError("doctorDraft.fullName")}
+                </div>
+                <div>
+                  <Label>Email *</Label>
+                  <Input type="email" className={cn("mt-2", inputClass)} value={doctorDraft.email} onChange={(e: ChangeEvent<HTMLInputElement>) => setDoctorDraft({ ...doctorDraft, email: e.target.value })} placeholder="doctor@clinic.com" />
+                  {fieldError("doctorDraft.email")}
+                </div>
+                <div>
+                  <Label>Specialty</Label>
+                  <Input className={cn("mt-2", inputClass)} value={doctorDraft.specialty || ""} onChange={(e: ChangeEvent<HTMLInputElement>) => setDoctorDraft({ ...doctorDraft, specialty: e.target.value })} placeholder="e.g. Cardiology" />
+                </div>
+                <div>
+                  <Label>Phone</Label>
+                  <Input className={cn("mt-2", inputClass)} value={doctorDraft.phone} onChange={(e: ChangeEvent<HTMLInputElement>) => setDoctorDraft({ ...doctorDraft, phone: e.target.value })} />
+                  {fieldError("doctorDraft.phone")}
+                </div>
+                <div>
+                  <Label>Degree</Label>
+                  <Input className={cn("mt-2", inputClass)} value={doctorDraft.degree || ""} onChange={(e: ChangeEvent<HTMLInputElement>) => setDoctorDraft({ ...doctorDraft, degree: e.target.value })} placeholder="e.g. MBBS" />
+                </div>
+                <div className="flex items-end">
+                  <Button className="w-full gap-2 rounded-xl" onClick={() => addPerson("doctor")}>
+                    <Plus className="h-4 w-4" /> Add Doctor
+                  </Button>
+                </div>
+              </div>
+
+              {doctors.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-4">No doctors added yet (optional â€” you can add more later).</p>
+              ) : (
+                <div className="space-y-2">
+                  {doctors.map((d, i) => (
+                    <div key={`${d.email}-${i}`} className="flex items-center justify-between p-3 rounded-xl bg-muted/30 border border-border/50">
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">{d.fullName}</p>
+                        <p className="text-xs text-muted-foreground">{d.email}{d.specialty ? ` â€¢ ${d.specialty}` : ""}</p>
+                      </div>
+                      <Button variant="ghost" size="sm" className="text-red-600 h-8 w-8 p-0" onClick={() => removePerson("doctor", i)}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* â”€â”€ STEP 5: Receptionists â”€â”€ */}
+          {step === 5 && (
+            <div className="space-y-5 animate-fade">
+              <div className="p-4 rounded-xl bg-muted/30 border border-border/50 grid gap-3 md:grid-cols-3">
+                <div>
+                  <Label>Full Name *</Label>
+                  <Input className={cn("mt-2", inputClass)} value={receptionistDraft.fullName} onChange={(e: ChangeEvent<HTMLInputElement>) => setReceptionistDraft({ ...receptionistDraft, fullName: e.target.value })} placeholder="Receptionist name" />
+                  {fieldError("receptionistDraft.fullName")}
+                </div>
+                <div>
+                  <Label>Email *</Label>
+                  <Input type="email" className={cn("mt-2", inputClass)} value={receptionistDraft.email} onChange={(e: ChangeEvent<HTMLInputElement>) => setReceptionistDraft({ ...receptionistDraft, email: e.target.value })} placeholder="reception@clinic.com" />
+                  {fieldError("receptionistDraft.email")}
+                </div>
+                <div className="flex items-end">
+                  <Button className="w-full gap-2 rounded-xl" onClick={() => addPerson("receptionist")}>
+                    <Plus className="h-4 w-4" /> Add Receptionist
+                  </Button>
+                </div>
+                <div>
+                  <Label>Phone</Label>
+                  <Input className={cn("mt-2", inputClass)} value={receptionistDraft.phone} onChange={(e: ChangeEvent<HTMLInputElement>) => setReceptionistDraft({ ...receptionistDraft, phone: e.target.value })} />
+                  {fieldError("receptionistDraft.phone")}
+                </div>
+              </div>
+
+              {receptionists.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-4">No receptionists added yet (optional).</p>
+              ) : (
+                <div className="space-y-2">
+                  {receptionists.map((r, i) => (
+                    <div key={`${r.email}-${i}`} className="flex items-center justify-between p-3 rounded-xl bg-muted/30 border border-border/50">
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">{r.fullName}</p>
+                        <p className="text-xs text-muted-foreground">{r.email}</p>
+                      </div>
+                      <Button variant="ghost" size="sm" className="text-red-600 h-8 w-8 p-0" onClick={() => removePerson("receptionist", i)}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Receptionists get the standard RECEPTIONIST permissions only â€” no administrator access.
+              </p>
+            </div>
+          )}
+
+          {/* â”€â”€ STEP 6: Branch â”€â”€ */}
+          {step === 6 && (
+            <div className="space-y-5 animate-fade">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <Label htmlFor="branch-name">Branch Name *</Label>
+                  <Input id="branch-name" className={cn("mt-2", inputClass)} value={branchName} onChange={(e: ChangeEvent<HTMLInputElement>) => setBranchName(e.target.value)} />
+                  {fieldError("branch.name")}
+                </div>
+                <div>
+                  <Label htmlFor="branch-code">Branch Code *</Label>
+                  <Input id="branch-code" className={cn("mt-2", inputClass)} value={branchCode} onChange={(e: ChangeEvent<HTMLInputElement>) => setBranchCode(e.target.value.toUpperCase())} />
+                  {fieldError("branch.code")}
+                </div>
+                <div>
+                  <Label htmlFor="branch-city">City</Label>
+                  <Input id="branch-city" className={cn("mt-2", inputClass)} value={branchCity} onChange={(e: ChangeEvent<HTMLInputElement>) => setBranchCity(e.target.value)} placeholder="e.g. Cairo" />
+                </div>
+                <div>
+                  <Label htmlFor="branch-phone">Branch Phone</Label>
+                  <Input id="branch-phone" className={cn("mt-2", inputClass)} value={branchPhone} onChange={(e: ChangeEvent<HTMLInputElement>) => setBranchPhone(e.target.value)} />
+                </div>
+                <div className="md:col-span-2">
+                  <Label htmlFor="branch-address">Branch Address</Label>
+                  <Input id="branch-address" className={cn("mt-2", inputClass)} value={branchAddress} onChange={(e: ChangeEvent<HTMLInputElement>) => setBranchAddress(e.target.value)} />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+                <input type="checkbox" className="h-4 w-4 rounded border-input" checked={assignAllStaff} onChange={(e: ChangeEvent<HTMLInputElement>) => setAssignAllStaff(e.target.checked)} />
+                Assign all doctors and receptionists to this primary branch
+              </label>
+            </div>
+          )}
+
+          {/* â”€â”€ STEP 7: Settings â”€â”€ */}
+          {step === 7 && (
+            <div className="space-y-5 animate-fade">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <Label htmlFor="set-currency">Currency</Label>
+                  <Input id="set-currency" className={cn("mt-2", inputClass)} value={currency} onChange={(e: ChangeEvent<HTMLInputElement>) => setCurrency(e.target.value)} placeholder="EGP" />
+                </div>
+                <div>
+                  <Label htmlFor="set-timezone">Time Zone</Label>
+                  <Input id="set-timezone" className={cn("mt-2", inputClass)} value={timezone} onChange={(e: ChangeEvent<HTMLInputElement>) => setTimezone(e.target.value)} placeholder="Africa/Cairo" />
+                </div>
+                <div>
+                  <Label htmlFor="set-duration">Default Appointment Duration (minutes)</Label>
+                  <Input id="set-duration" type="number" min={5} max={240} className={cn("mt-2", inputClass)} value={duration} onChange={(e: ChangeEvent<HTMLInputElement>) => setDuration(e.target.value)} />
+                  {fieldError("settings.duration")}
+                </div>
+                <div>
+                  <Label>Visit Payment Workflow</Label>
+                  <select className={cn("mt-2", selectClass)} value={paymentWorkflow} onChange={(e: ChangeEvent<HTMLSelectElement>) => setPaymentWorkflow(e.target.value)}>
+                    {PAYMENT_WORKFLOWS.map((w) => (
+                      <option key={w.value} value={w.value}>{w.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+                <input type="checkbox" className="h-4 w-4 rounded border-input" checked={enableNotifications} onChange={(e: ChangeEvent<HTMLInputElement>) => setEnableNotifications(e.target.checked)} />
+                Enable in-app notifications
+              </label>
+
+              <div>
+                <Label>Working Hours</Label>
+                <div className="mt-2 space-y-2">
+                  {workingHours.map((h) => (
+                    <div key={h.dayOfWeek} className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-muted/30 border border-border/50">
+                      <span className="text-sm font-medium w-24">{DAY_NAMES[h.dayOfWeek]}</span>
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-input"
+                          checked={h.isClosed}
+                          onChange={(e: ChangeEvent<HTMLInputElement>) => setWorkingHours((list) => list.map((x) => x.dayOfWeek === h.dayOfWeek ? { ...x, isClosed: e.target.checked } : x))}
+                        />
+                        Closed
+                      </label>
+                      {!h.isClosed && (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="time"
+                            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+                            value={h.startTime}
+                            onChange={(e: ChangeEvent<HTMLInputElement>) => setWorkingHours((list) => list.map((x) => x.dayOfWeek === h.dayOfWeek ? { ...x, startTime: e.target.value } : x))}
+                          />
+                          <span className="text-muted-foreground text-xs">to</span>
+                          <input
+                            type="time"
+                            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+                            value={h.endTime}
+                            onChange={(e: ChangeEvent<HTMLInputElement>) => setWorkingHours((list) => list.map((x) => x.dayOfWeek === h.dayOfWeek ? { ...x, endTime: e.target.value } : x))}
+                          />
+                        </div>
+                      )}
+                      {fieldError(`settings.hours.${h.dayOfWeek}`)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* â”€â”€ STEP 8: Features (Task 2) â”€â”€ */}
+          {step === 8 && (
+            <div className="space-y-5 animate-fade">
+              <div className="p-4 rounded-xl bg-[#6B9CFF]/5 border border-[#6B9CFF]/20">
+                <p className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4 text-[#6B9CFF]" />
+                  Initial Feature Selection
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Tick what this clinic should start with. Features left ON simply follow the plan â€” only deviations are
+                  stored as explicit overrides (enabling something the plan doesn&apos;t include, or disabling something it
+                  does). Everything stays manageable later from the clinic&apos;s Feature Management page.
+                </p>
+              </div>
+
+              {FEATURE_CATEGORY_ORDER.map((cat) => {
+                const catFeatures = NON_CORE_FEATURES.filter((f) => f.category === cat)
+                if (catFeatures.length === 0) return null
+                const label = FEATURE_CATEGORIES[cat]
+                return (
+                  <div key={cat} className="space-y-2">
+                    <p className="text-xs font-bold text-foreground uppercase tracking-wider">
+                      {label.nameEn}
+                      <span className="text-muted-foreground normal-case font-medium" dir="rtl"> â€” {label.nameAr}</span>
+                    </p>
+                    {catFeatures.map((f) => (
+                      <div key={f.key} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-muted/30 border border-border/50">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-sm font-semibold text-foreground">{f.nameEn}</p>
+                            <span className="text-xs text-muted-foreground" dir="rtl">{f.nameAr}</span>
+                            {f.dependencies.length > 0 && (
+                              <span className="font-mono text-[10px] text-muted-foreground/70">
+                                depends: {f.dependencies.join(", ")}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-0.5">{f.descriptionEn}</p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-input mt-1 shrink-0"
+                          checked={featureSelection[f.key] ?? true}
+                          onChange={(e: ChangeEvent<HTMLInputElement>) => setFeatureSelection((prev) => ({ ...prev, [f.key]: e.target.checked }))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )
+              })}
+
+              <div className="p-4 rounded-xl bg-[#A78BFA]/5 border border-[#A78BFA]/20">
+                <p className="text-xs font-semibold text-[#A78BFA] flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5" /> Always on â€” mandatory platform capabilities
+                </p>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {CORE_FEATURES.map((f) => (
+                    <span key={f.key} className="text-[11px] px-2 py-1 rounded-md bg-background border border-border/50 text-muted-foreground">
+                      {f.nameEn}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-2">
+                  A feature stays off if any of its dependencies is off â€” the server enforces dependency closure automatically.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* â”€â”€ STEP 9: Review â”€â”€ */}
+          {step === 9 && (
+            <div className="space-y-5 animate-fade">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="p-4 rounded-xl bg-muted/30 border border-border/50">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Clinic</p>
+                  <p className="text-sm font-semibold text-foreground">{name}</p>
+                  {nameAr && <p className="text-sm text-muted-foreground" dir="rtl">{nameAr}</p>}
+                  <p className="text-xs text-muted-foreground mt-1">Slug: <span className="font-mono">{slug || slugHint || "auto"}</span></p>
+                  {(phone || email) && <p className="text-xs text-muted-foreground">{[phone, email].filter(Boolean).join(" â€¢ ")}</p>}
+                  {logoUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logoUrl} alt="logo" className="h-10 w-10 rounded-lg object-cover border border-border/50 mt-2" />
+                  )}
+                </div>
+                <div className="p-4 rounded-xl bg-muted/30 border border-border/50">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Plan</p>
+                  <p className="text-sm font-semibold text-foreground">{selectedPlan?.name || "â€”"}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {startWithTrial ? "7-day free trial" : `${billingCycle === "YEARLY" ? "Yearly" : "Monthly"} billing`}
+                    {selectedPlan ? ` â€¢ ${selectedPlan.monthlyPrice} EGP/mo` : ""}
+                  </p>
+                </div>
+                <div className="p-4 rounded-xl bg-muted/30 border border-border/50">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Administrator</p>
+                  <p className="text-sm font-semibold text-foreground">{admin.fullName}</p>
+                  <p className="text-xs text-muted-foreground">{admin.email}</p>
+                </div>
+                <div className="p-4 rounded-xl bg-muted/30 border border-border/50">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Staff</p>
+                  <p className="text-xs text-muted-foreground flex items-center gap-1"><Stethoscope className="h-3 w-3" /> {doctors.length} doctor(s)</p>
+                  <p className="text-xs text-muted-foreground flex items-center gap-1"><Users className="h-3 w-3" /> {receptionists.length} receptionist(s)</p>
+                </div>
+                <div className="p-4 rounded-xl bg-muted/30 border border-border/50">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Primary Branch</p>
+                  <p className="text-sm font-semibold text-foreground">{branchName} <span className="font-mono text-xs text-muted-foreground">({branchCode})</span></p>
+                  {(branchCity || branchAddress) && <p className="text-xs text-muted-foreground">{[branchAddress, branchCity].filter(Boolean).join(", ")}</p>}
+                </div>
+                <div className="p-4 rounded-xl bg-muted/30 border border-border/50">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Settings</p>
+                  <p className="text-xs text-muted-foreground">
+                    {currency} â€¢ {timezone} â€¢ {duration} min â€¢ {PAYMENT_WORKFLOWS.find((w) => w.value === paymentWorkflow)?.label}
+                  </p>
+                </div>
+                {/* âœ¨ TASK 2 (Part 4): Ù…Ù„Ø®Øµ Ø§Ù„Ù…ÙŠØ²Ø§Øª ÙÙŠ Ø§Ù„Ù€ Review */}
+                <div className="p-4 rounded-xl bg-muted/30 border border-border/50 md:col-span-2">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Features</p>
+                  <p className="text-xs text-muted-foreground">
+                    {Object.values(featureSelection).filter(Boolean).length}/{NON_CORE_FEATURES.length} feature(s) selected â€”
+                    deviations from the plan defaults are stored as explicit overrides (visible in Feature Management).
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                All accounts will receive an invitation to set their own password. Nothing is created until you press the button below â€” everything goes in one safe transaction.
+              </p>
+
+              {submitError && (
+                <div className="p-3 rounded-xl bg-red-500/5 border border-red-500/20 text-sm text-red-600">{submitError}</div>
+              )}
+            </div>
+          )}
+
+          {/* â”€â”€ Navigation â”€â”€ */}
+          <div className="flex items-center justify-between pt-2 border-t border-border/50">
+            <Button variant="outline" onClick={goBack} disabled={step === 1 || isPending} className="rounded-xl">
+              <ChevronLeft className="h-4 w-4 mr-1" /> Back
+            </Button>
+
+            {step < 9 ? (
+              <Button onClick={goNext} className="rounded-xl">
+                Next <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            ) : (
+              <Button
+                onClick={handleSubmit}
+                disabled={isPending || plans.length === 0 || !planId}
+                className="rounded-xl bg-[#6BCB77] hover:bg-[#6BCB77]/90 text-white gap-2"
+              >
+                {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                {isPending ? "Creating..." : "Create Clinic & Set Up Accounts"}
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+================================================================================================
+FILE: src\lib\actions\attachments.ts
+================================================================================================
+"use server"
+
+import { prisma } from "@/lib/db"
+import { auth } from "@/lib/auth"
+import { revalidatePath } from "next/cache"
+import { z } from "zod"
+import { unlink } from "fs/promises"
+import path from "path"
+import { v2 as cloudinary } from "cloudinary"
+import type { ActionResult } from "@/types"
+
+// â”€â”€ Cloudinary Config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+})
+
+// â”€â”€ Constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+const MAX_FILE_SIZE = 50 * 1024 * 1024 // 50MB (STL files can be large)
+
+const ALLOWED_MIME_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "application/sla",
+  "application/vnd.ms-pki.stl",
+  "model/stl",
+]
+
+const ALLOWED_EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "stl"]
+
+// â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+function getResourceType(fileName: string): "image" | "raw" {
+  const ext = fileName.split(".").pop()?.toLowerCase() || ""
+  const imageExts = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"]
+  return imageExts.includes(ext) ? "image" : "raw"
+}
+
+function getFileExtension(fileName: string): string {
+  return fileName.split(".").pop()?.toLowerCase() || ""
+}
+
+function resolveMimeType(file: File): string {
+  if (file.type && file.type !== "" && file.type !== "application/octet-stream") {
+    return file.type
+  }
+  const ext = getFileExtension(file.name)
+  const mimeMap: Record<string, string> = {
+    pdf: "application/pdf",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    stl: "application/sla",
+  }
+  return mimeMap[ext] || ""
+}
+
+// â”€â”€ Zod Schema â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+const AttachmentSchema = z.object({
+  patientId: z.string().min(1),
+  category: z.enum([
+    "LAB_RESULT",
+    "XRAY",
+    "MRI",
+    "CT_SCAN",
+    "THREE_D_MODEL",
+    "PRESCRIPTION",
+    "MEDICAL_REPORT",
+    "OTHER",
+  ]),
+})
+
+// â”€â”€ Upload Attachment â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function uploadAttachment(formData: FormData): Promise<ActionResult> {
+  const session = await auth()
+  if (!session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR", "RECEPTIONIST"].includes(session.user.role)) {
+    return { success: false, error: "Forbidden" }
+  }
+
+  const file = formData.get("file") as File | null
+  const patientId = formData.get("patientId") as string
+  const category = formData.get("category") as string
+
+  if (!file || file.size === 0) {
+    return { success: false, error: "No file selected" }
+  }
+
+  // Validate file extension
+  const ext = getFileExtension(file.name)
+  if (!ALLOWED_EXTENSIONS.includes(ext)) {
+    return { success: false, error: `Unsupported file type (.${ext}). Allowed: ${ALLOWED_EXTENSIONS.join(", ")}` }
+  }
+
+  // Validate file size
+  if (file.size > MAX_FILE_SIZE) {
+    return { success: false, error: `File too large. Maximum size is ${MAX_FILE_SIZE / (1024 * 1024)}MB.` }
+  }
+
+  // Validate MIME type (with fallback for when browser doesn't set it)
+  const mimeType = resolveMimeType(file)
+  if (mimeType && !ALLOWED_MIME_TYPES.includes(mimeType)) {
+    return { success: false, error: "File type not allowed. Supported: PDF, JPG, PNG, STL" }
+  }
+
+  // Validate other fields
+  const parsed = AttachmentSchema.safeParse({ patientId, category })
+  if (!parsed.success) {
+    return { success: false, error: "Invalid form data" }
+  }
+
+  // Verify patient belongs to clinic
+  const patient = await prisma.patient.findFirst({
+    where: { id: patientId, clinicId: session.user.clinicId },
+  })
+  if (!patient) return { success: false, error: "Patient not found" }
+
+  try {
+    // Upload to Cloudinary
+    const resourceType = getResourceType(file.name)
+    const buffer = Buffer.from(await file.arrayBuffer())
+    const clinicFolder = `medical_files/${session.user.clinicId}`
+
+    const uploadResult: any = await new Promise((resolve, reject) => {
+      cloudinary.uploader
+        .upload_stream(
+          {
+            resource_type: resourceType,
+            folder: clinicFolder,
+            public_id: `${Date.now()}_${file.name.replace(/\.[^/.]+$/, "")}`,
+          },
+          (error, result) => {
+            if (error) reject(error)
+            else resolve(result)
+          }
+        )
+        .end(buffer)
+    })
+
+    // Save record to database
+    await prisma.attachment.create({
+      data: {
+        patientId: parsed.data.patientId,
+        uploadedById: session.user.id,
+        fileName: file.name,
+        fileUrl: uploadResult.secure_url,
+        fileType: mimeType || file.type || "application/octet-stream",
+        category: parsed.data.category,
+        fileSize: file.size,
+      },
+    })
+
+    revalidatePath(`/patients/${patientId}/attachments`)
+    revalidatePath(`/patients/${patientId}`)
+    return { success: true }
+  } catch (error: any) {
+    console.error("Upload error:", error?.message || error)
+    const msg = error?.message || ""
+    if (msg.includes("cloud_name")) {
+      return { success: false, error: "Storage not configured. Contact support." }
+    }
+    if (msg.includes("invalid api_key")) {
+      return { success: false, error: "Storage authentication failed. Contact support." }
+    }
+    return { success: false, error: "Failed to upload file" }
+  }
+}
+
+// â”€â”€ Delete Attachment â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function deleteAttachment(attachmentId: string): Promise<ActionResult> {
+  const session = await auth()
+  if (!session?.user) return { success: false, error: "Unauthorized" }
+  if (!["SUPER_ADMIN", "ADMIN", "DOCTOR"].includes(session.user.role)) {
+    return { success: false, error: "Forbidden" }
+  }
+
+  try {
+    const attachment = await prisma.attachment.findFirst({
+      where: { id: attachmentId },
+      include: { patient: { select: { id: true, clinicId: true } } },
+    })
+    if (!attachment) return { success: false, error: "Attachment not found" }
+    if (attachment.patient.clinicId !== session.user.clinicId) {
+      return { success: false, error: "Unauthorized" }
+    }
+
+    // Attempt to delete from local disk (for legacy files uploaded before Cloudinary migration)
+    if (attachment.fileUrl.startsWith("/uploads/")) {
+      const filePath = path.join(process.cwd(), "public", attachment.fileUrl)
+      try {
+        await unlink(filePath)
+      } catch {
+        // File might not exist on disk (already deleted or never was local)
+      }
+    }
+    // Note: Cloudinary files are not deleted here because we don't store the public_id.
+    // They can be cleaned up from the Cloudinary dashboard if needed.
+
+    // Delete from database
+    await prisma.attachment.delete({ where: { id: attachmentId } })
+
+    revalidatePath(`/patients/${attachment.patientId}/attachments`)
+    revalidatePath(`/patients/${attachment.patientId}`)
+    return { success: true }
+  } catch (error) {
+    console.error("Delete error:", error)
+    return { success: false, error: "Failed to delete attachment" }
+  }
+}
+
+// â”€â”€ Get Attachments by Patient â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function getAttachmentsByPatientId(patientId: string, clinicId: string) {
+  const patient = await prisma.patient.findFirst({
+    where: { id: patientId, clinicId },
+    select: { id: true },
+  })
+  if (!patient) return []
+
+  return prisma.attachment.findMany({
+    where: { patientId },
+    orderBy: { createdAt: "desc" },
+    include: {
+      uploadedBy: { select: { id: true, name: true } },
+    },
+  })
+}
+
+================================================================================================
+FILE: src\lib\actions\settings.ts
+================================================================================================
+// src/lib/actions/settings.ts
+"use server"
+
+import { prisma } from "@/lib/db"
+import { auth } from "@/lib/auth"
+import { requireRole, AuthorizationError } from "@/lib/permissions"
+import { revalidatePath } from "next/cache"
+import { v2 as cloudinary } from "cloudinary"
+import {
+  clinicSettingsSchema,
+  workingHoursArraySchema,
+  doctorScheduleArraySchema,
+} from "@/lib/validations/settings"
+import { getSubscription } from "@/lib/services/subscription"
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+})
+
+// â”€â”€ Role Guards â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+// ADMIN/SUPER_ADMIN only â€” for editing clinic settings, working hours, schedules
+async function requireClinicAdmin(clinicId: string) {
+  const session = await auth()
+  if (!session?.user) return null
+  if (session.user.clinicId !== clinicId) return null
+  if (!["SUPER_ADMIN", "ADMIN"].includes(session.user.role)) return null
+  return session
+}
+
+// ADMIN/SUPER_ADMIN/RECEPTIONIST â€” for viewing clinic settings (read-only)
+async function requireClinicViewer(clinicId: string) {
+  const session = await auth()
+  if (!session?.user) return null
+  if (session.user.clinicId !== clinicId) return null
+  if (!["SUPER_ADMIN", "ADMIN", "RECEPTIONIST"].includes(session.user.role)) return null
+  return session
+}
+
+// DOCTOR can view their OWN schedule only
+async function requireOwnScheduleAccess(doctorId: string) {
+  const session = await auth()
+  if (!session?.user) throw new AuthorizationError("Not authenticated")
+  if (session.user.role !== "DOCTOR") throw new AuthorizationError("Not authorized")
+  if (session.user.id !== doctorId) throw new AuthorizationError("You can only view your own schedule")
+  return session
+}
+
+// â”€â”€ Clinic Settings â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function getClinicSettings(clinicId: string) {
+  try {
+    // Any authenticated user in the clinic can read settings
+    const session = await requireClinicViewer(clinicId)
+    if (!session) return null
+
+    let settings = await prisma.clinicSettings.findUnique({ where: { clinicId } })
+
+    if (!settings) {
+      const clinic = await prisma.clinic.findUnique({ where: { id: clinicId } })
+      if (!clinic) return null 
+      
+      settings = await prisma.clinicSettings.create({
+        data: { clinicId, clinicName: clinic.name || "My Clinic" },
+      })
+    }
+
+    return settings
+  } catch (error) {
+    console.error("Error fetching clinic settings:", error)
+    return null
+  }
+}
+
+export async function updateClinicSettings(clinicId: string, rawData: unknown) {
+  const session = await requireClinicAdmin(clinicId)
+  if (!session) {
+    return { success: false, error: "Unauthorized" }
+  }
+
+  try {
+    // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+    // âœ… SERVER-SIDE ENFORCEMENT: Force plan limits
+    // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+    const subscription = await getSubscription(clinicId)
+    const plan = subscription?.plan
+
+    const validated = clinicSettingsSchema.parse(rawData)
+
+    // If plan doesn't have online booking, force disable
+    if (!plan?.onlineBookingEnabled) {
+      validated.enableOnlineBooking = false
+    }
+
+    // If plan doesn't have WhatsApp, force clear instance name
+    if (!plan?.whatsappEnabled) {
+      validated.whatsappInstanceName = ""
+    }
+
+    await prisma.clinicSettings.upsert({
+      where: { clinicId },
+      update: validated,
+      create: { clinicId, ...validated },
+    })
+
+    revalidatePath("/settings/clinics")
+    revalidatePath("/settings")
+    return { success: true }
+  } catch (error) {
+    console.error("Error updating clinic settings:", error)
+    return { success: false, error: "Failed to update settings" }
+  }
+}
+
+// â”€â”€ Logo Upload/Delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function uploadClinicLogo(clinicId: string, formData: FormData) {
+  const session = await requireClinicAdmin(clinicId)
+  if (!session) {
+    return { success: false, error: "Unauthorized" }
+  }
+
+  const file = formData.get("logo") as File | null
+  if (!file) return { success: false, error: "No file provided" }
+  if (file.size > 2 * 1024 * 1024) return { success: false, error: "Max file size is 2MB" }
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    return { success: false, error: "Only JPG, PNG, WebP allowed" }
+  }
+
+  try {
+    const bytes = await file.arrayBuffer()
+    const buffer = Buffer.from(bytes)
+
+    const result = await new Promise((resolve, reject) => {
+      cloudinary.uploader
+        .upload_stream(
+          { resource_type: "image", folder: "clinic_logos" },
+          (error, result) => {
+            if (error) reject(error)
+            else resolve(result)
+          }
+        )
+        .end(buffer)
+    })
+
+    const uploadResult = result as any
+    const logoUrl = uploadResult.secure_url
+
+    await prisma.clinicSettings.upsert({
+      where: { clinicId },
+      update: { logoUrl: logoUrl },
+      create: { clinicId, clinicName: "My Clinic", logoUrl: logoUrl },
+    })
+
+    revalidatePath("/settings/clinics")
+    revalidatePath("/patients/[id]") 
+    return { success: true, url: logoUrl }
+  } catch (error) {
+    console.error("Error uploading logo:", error)
+    return { success: false, error: "Upload failed" }
+  }
+}
+
+export async function deleteClinicLogo(clinicId: string) {
+  const session = await requireClinicAdmin(clinicId)
+  if (!session) {
+    return { success: false, error: "Unauthorized" }
+  }
+
+  try {
+    const settings = await prisma.clinicSettings.findUnique({ where: { clinicId } })
+    
+    if (settings?.logoUrl && settings.logoUrl.includes("cloudinary")) {
+      try {
+        const urlParts = settings.logoUrl.split('/')
+        const publicIdWithExt = urlParts.slice(-2).join('/') 
+        const publicId = publicIdWithExt.substring(0, publicIdWithExt.lastIndexOf('.'))
+        await cloudinary.uploader.destroy(publicId)
+      } catch (e) {
+        console.error("Could not delete old logo from Cloudinary", e)
+      }
+    }
+
+    await prisma.clinicSettings.upsert({
+      where: { clinicId },
+      update: { logoUrl: null },
+      create: { clinicId, clinicName: "My Clinic", logoUrl: null },
+    })
+
+    revalidatePath("/settings/clinics")
+    revalidatePath("/patients/[id]")
+    return { success: true }
+  } catch (error) {
+    console.error("Error deleting logo:", error)
+    return { success: false, error: "Failed to delete logo" }
+  }
+}
+
+// â”€â”€ Working Hours â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function getWorkingHours(clinicId: string) {
+  try {
+    const session = await requireClinicViewer(clinicId)
+    if (!session) return [0,1,2,3,4,5,6].map(day => ({ dayOfWeek: day, startTime: "09:00", endTime: "17:00", isClosed: day === 5 || day === 6 }))
+
+    const hours = await prisma.clinicWorkingHours.findMany({
+      where: { clinicId },
+      orderBy: { dayOfWeek: "asc" },
+    })
+    const days = [0, 1, 2, 3, 4, 5, 6]
+    return days.map((day) => {
+      const existing = hours.find((h: any) => h.dayOfWeek === day)
+      return existing || { dayOfWeek: day, startTime: "09:00", endTime: "17:00", isClosed: day === 5 || day === 6 }
+    })
+  } catch (error) {
+    console.error("Error fetching working hours:", error)
+    return [0,1,2,3,4,5,6].map(day => ({ dayOfWeek: day, startTime: "09:00", endTime: "17:00", isClosed: day === 5 || day === 6 }))
+  }
+}
+
+export async function updateWorkingHours(clinicId: string, rawData: unknown) {
+  const session = await requireClinicAdmin(clinicId)
+  if (!session) {
+    return { success: false, error: "Unauthorized" }
+  }
+
+  try {
+    const validated = workingHoursArraySchema.parse(rawData)
+    await prisma.$transaction(async (tx) => {
+      await tx.clinicWorkingHours.deleteMany({ where: { clinicId } })
+      await Promise.all(validated.map((wh) => tx.clinicWorkingHours.create({ data: { clinicId, ...wh } })))
+    })
+    revalidatePath("/settings/clinics")
+    return { success: true }
+  } catch (error) {
+    console.error("Error updating working hours:", error)
+    return { success: false, error: "Failed to update working hours" }
+  }
+}
+
+// â”€â”€ Doctor Schedules â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function getDoctorSchedules(doctorId: string) {
+  try {
+    const session = await auth()
+    if (!session?.user) throw new AuthorizationError("Not authenticated")
+
+    // DOCTOR can only see their OWN schedule
+    if (session.user.role === "DOCTOR") {
+      await requireOwnScheduleAccess(doctorId)
+    }
+    // ADMIN/RECEPTIONIST can see any doctor's schedule
+    else if (!["SUPER_ADMIN", "ADMIN", "RECEPTIONIST"].includes(session.user.role)) {
+      throw new AuthorizationError("Not authorized")
+    }
+
+    const schedules = await prisma.doctorSchedule.findMany({ where: { doctorId }, orderBy: { dayOfWeek: "asc" } })
+    const days = [0, 1, 2, 3, 4, 5, 6]
+    return days.map((day) => {
+      const existing = schedules.find((s: any) => s.dayOfWeek === day)
+      return existing || { dayOfWeek: day, startTime: "09:00", endTime: "17:00", isAvailable: day !== 5 && day !== 6 }
+    })
+  } catch (error: any) {
+    if (error.name === "AuthorizationError") {
+      return [0,1,2,3,4,5,6].map(day => ({ dayOfWeek: day, startTime: "09:00", endTime: "17:00", isAvailable: day !== 5 && day !== 6 }))
+    }
+    console.error("Error fetching doctor schedules:", error)
+    return [0,1,2,3,4,5,6].map(day => ({ dayOfWeek: day, startTime: "09:00", endTime: "17:00", isAvailable: day !== 5 && day !== 6 }))
+  }
+}
+
+export async function updateDoctorSchedules(doctorId: string, rawData: unknown) {
+  // â”€â”€ DOCTOR cannot edit schedules â€” only ADMIN/RECEPTIONIST â”€â”€
+  const session = await auth()
+  if (!session?.user) return { success: false, error: "Unauthorized" }
+
+  if (session.user.role === "DOCTOR") {
+    return { success: false, error: "Doctors cannot modify clinic schedules. Contact your admin." }
+  }
+
+  if (!["SUPER_ADMIN", "ADMIN", "RECEPTIONIST"].includes(session.user.role)) {
+    return { success: false, error: "Not authorized" }
+  }
+
+  try {
+    const validated = doctorScheduleArraySchema.parse(rawData)
+    await prisma.$transaction(async (tx) => {
+      await tx.doctorSchedule.deleteMany({ where: { doctorId } })
+      await Promise.all(validated.map((s) => tx.doctorSchedule.create({ data: { doctorId, ...s } })))
+    })
+    revalidatePath("/settings/clinics")
+    return { success: true }
+  } catch (error) {
+    console.error("Error updating doctor schedules:", error)
+    return { success: false, error: "Failed to update doctor schedules" }
+  }
+}
+
+export async function updateDoctorCapacity(doctorId: string, duration: number, maxAppointments: number) {
+  // â”€â”€ DOCTOR cannot edit capacity â€” only ADMIN/RECEPTIONIST â”€â”€
+  const session = await auth()
+  if (!session?.user) return { success: false, error: "Unauthorized" }
+
+  if (session.user.role === "DOCTOR") {
+    return { success: false, error: "Doctors cannot modify capacity settings." }
+  }
+
+  if (!["SUPER_ADMIN", "ADMIN", "RECEPTIONIST"].includes(session.user.role)) {
+    return { success: false, error: "Not authorized" }
+  }
+
+  if (!doctorId || duration <= 0 || maxAppointments <= 0) return { success: false, error: "Invalid data provided" }
+
+  try {
+    await prisma.user.update({ where: { id: doctorId }, data: { appointmentDuration: duration, maxDailyAppointments: maxAppointments } })
+    revalidatePath("/appointments")
+    revalidatePath("/settings/clinics")
+    return { success: true }
+  } catch (error) {
+    console.error("Error updating doctor capacity:", error)
+    return { success: false, error: "Failed to update doctor capacity" }
+  }
+}
+
+// â”€â”€ Get Clinic Doctors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function getClinicDoctors(clinicId: string) {
+  try {
+    const session = await requireClinicViewer(clinicId)
+    if (!session) return []
+
+    return await prisma.user.findMany({ 
+      where: { clinicId, role: "DOCTOR" }, 
+      select: { id: true, name: true, appointmentDuration: true, maxDailyAppointments: true } 
+    })
+  } catch (error) {
+    console.error("Error fetching clinic doctors:", error)
+    return []
+  }
+}
+
+================================================================================================
+FILE: src\lib\validations\clinic-provisioning.ts
+================================================================================================
+import { z } from "zod"
+
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// âœ¨ NEW: Clinic Provisioning Schemas â€” Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† Ù…Ø¯Ø®Ù„Ø§Øª Ù…Ø¹Ø§Ù„Ø¬ Ø¥Ù†Ø´Ø§Ø¡
+// Ø§Ù„Ø¹ÙŠØ§Ø¯Ø© Ù…Ù† Ø§Ù„Ø³ÙˆØ¨Ø± Ø£Ø¯Ù…Ù† (Task 2). ÙƒÙ„ Ø§Ù„ÙØ­ÙˆØµØ§Øª ØªØªÙ†ÙØ° server-side
+// Ù‚Ø¨Ù„ Ø£ÙŠ ÙƒØªØ§Ø¨Ø© ÙÙŠ Ø§Ù„Ø¯Ø§ØªØ§Ø¨ÙŠØ².
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+
+// Ù†ÙØ³ Ø£Ù†Ù…Ø§Ø· Ø§Ù„ØªÙ„ÙŠÙÙˆÙ† Ø§Ù„Ù…Ø³ØªØ®Ø¯Ù…Ø© ÙÙŠ Ø§Ù„Ù…Ø´Ø±ÙˆØ¹ (Ø§Ø®ØªÙŠØ§Ø±ÙŠ Ù„ÙƒÙ† Ù„Ùˆ Ù…ÙˆØ¬ÙˆØ¯ ÙŠÙƒÙˆÙ† Ø³Ù„ÙŠÙ…)
+const phoneSchema = z
+  .string()
+  .regex(/^[+\d][\d\s\-()]{5,19}$/, "Invalid phone number")
+  .optional()
+  .or(z.literal(""))
+
+const optionalEmail = z
+  .string()
+  .email("Invalid email")
+  .optional()
+  .or(z.literal(""))
+
+export const clinicInfoSchema = z.object({
+  name: z.string().min(2, "Clinic name is required").max(120),
+  nameAr: z.string().max(120).optional().or(z.literal("")),
+  slug: z
+    .string()
+    .max(60)
+    .regex(/^[a-z0-9-]*$/, "Slug can only contain lowercase letters, numbers and dashes")
+    .optional()
+    .or(z.literal("")),
+  phone: phoneSchema,
+  email: optionalEmail,
+  address: z.string().max(300).optional().or(z.literal("")),
+  // ÙŠÙŠØ¬ÙŠ Ù…Ù† /api/upload (Cloudinary secure URL) â€” Ø¨Ù†Ù…ØªØ£ÙƒØ¯ Ø¥Ù†Ù‡ URL ØµØ§Ù„Ø­
+  logoUrl: z.string().url("Invalid logo URL").optional().or(z.literal("")),
+})
+
+export const clinicAdminSchema = z.object({
+  fullName: z.string().min(2, "Administrator name is required").max(120),
+  email: z.string().email("A valid email is required for the administrator"),
+  phone: phoneSchema,
+})
+
+export const doctorInputSchema = z.object({
+  fullName: z.string().min(2, "Doctor name is required").max(120),
+  email: z.string().email("A valid email is required for each doctor"),
+  phone: phoneSchema,
+  specialty: z.string().max(120).optional().or(z.literal("")),
+  degree: z.string().max(120).optional().or(z.literal("")),
+})
+
+export const receptionistInputSchema = z.object({
+  fullName: z.string().min(2, "Receptionist name is required").max(120),
+  email: z.string().email("A valid email is required for each receptionist"),
+  phone: phoneSchema,
+})
+
+export const branchInputSchema = z.object({
+  name: z.string().min(2, "Branch name is required").max(120),
+  code: z
+    .string()
+    .min(1, "Branch code is required")
+    .max(10)
+    .regex(/^[A-Za-z0-9_-]+$/, "Branch code can only contain letters, numbers, dashes and underscores"),
+  address: z.string().max(300).optional().or(z.literal("")),
+  city: z.string().max(120).optional().or(z.literal("")),
+  phone: phoneSchema,
+})
+
+// Ù†ÙØ³ Ù‚ÙŠÙ… enum PaymentWorkflow Ø§Ù„Ù…ÙˆØ¬ÙˆØ¯Ø© ÙÙŠ Ø§Ù„Ø³ÙƒÙŠÙ…Ø© â€” Ù…Ù† ØºÙŠØ± Ø£ÙŠ ØªØºÙŠÙŠØ±
+export const paymentWorkflowValues = ["PAY_BEFORE_VISIT", "PAY_AFTER_VISIT", "SPLIT_PAYMENT"] as const
+
+export const clinicSettingsInputSchema = z.object({
+  currency: z.string().min(2).max(8).default("EGP"),
+  timezone: z.string().min(3).max(60).default("Africa/Cairo"),
+  defaultAppointmentDuration: z.coerce.number().int().min(5).max(240).default(30),
+  paymentWorkflow: z.enum(paymentWorkflowValues).default("PAY_AFTER_VISIT"),
+  enableNotifications: z.boolean().default(true),
+})
+
+export const workingHourInputSchema = z.object({
+  dayOfWeek: z.coerce.number().int().min(0).max(6),
+  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Invalid start time"),
+  endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Invalid end time"),
+  isClosed: z.boolean().default(false),
+})
+
+export const clinicProvisioningSchema = z.object({
+  clinic: clinicInfoSchema,
+  planId: z.string().min(1, "Please select a subscription plan"),
+  billingCycle: z.enum(["MONTHLY", "YEARLY"]).default("MONTHLY"),
+  // Ø§Ø³ØªØ±Ø´Ø§Ø¯Ø§Ù‹ Ø¨Ø³Ù„ÙˆÙƒ Ø§Ù„ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø­Ø§Ù„ÙŠ (DEFAULT_TRIAL_DAYS = 7 ÙÙŠ signup)
+  startWithTrial: z.boolean().default(false),
+  admin: clinicAdminSchema,
+  doctors: z.array(doctorInputSchema).max(20, "You can add up to 20 doctors").default([]),
+  receptionists: z.array(receptionistInputSchema).max(20, "You can add up to 20 receptionists").default([]),
+  branch: branchInputSchema,
+  settings: clinicSettingsInputSchema,
+  workingHours: z.array(workingHourInputSchema).max(7).optional(),
+  // ØªØ¹ÙŠÙŠÙ†Ø§Øª Ø§Ù„ÙØ±Ø¹ Ø§Ù„Ø£Ø³Ø§Ø³ÙŠ (Ø§Ø®ØªÙŠØ§Ø±ÙŠ â€” Ù„Ùˆ ÙØ§Ø¶ÙŠØ© Ø¨Ù†Ø¹ÙŠÙ‘Ù† Ø§Ù„ÙƒÙ„ Ø¹Ù„Ù‰ Ø§Ù„ÙØ±Ø¹ Ø§Ù„Ø£Ø³Ø§Ø³ÙŠ)
+  assignAllStaffToPrimaryBranch: z.boolean().default(true),
+  // âœ¨ TASK 2 (Part 4): Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ù…ÙŠØ²Ø§Øª Ø§Ù„Ø§Ø¨ØªØ¯Ø§Ø¦ÙŠ (Ø§Ø®ØªÙŠØ§Ø±ÙŠ â€” featureKey â†’ enabled).
+  // Ù…ÙÙŠØ´ Ù…ÙŠØ²Ø§Øª core Ù‡Ù†Ø§ (Ø¨ØªØªØ±ÙØ¶ Ø¹Ù„Ù‰ Ø§Ù„Ø³ÙŠØ±ÙØ±)ØŒ ÙˆÙ„Ùˆ Ù…Ø´ Ù…Ø¨Ø¹ÙˆØª Ø®Ø§Ù„Øµ Ø§Ù„Ø¹ÙŠØ§Ø¯Ø© Ø¨ØªØ´ØªØºÙ„
+  // Ø¨Ø§ÙØªØ±Ø§Ø¶ÙŠ Ø§Ù„Ø®Ø·Ø© Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ Ø¨Ø¯ÙˆÙ† Ø£ÙŠ override.
+  features: z.record(z.string(), z.boolean()).optional(),
+})
+
+export type ClinicProvisioningInput = z.infer<typeof clinicProvisioningSchema>
+
+// Schema Ù…Ù†ÙØµÙ„ Ù„ØªØ¹Ø¯ÙŠÙ„ Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¹ÙŠØ§Ø¯Ø© (Edit Clinic Ù…Ù† ØµÙØ­Ø© All Clinics)
+export const clinicUpdateSchema = z.object({
+  name: z.string().min(2, "Clinic name is required").max(120),
+  nameAr: z.string().max(120).optional().or(z.literal("")),
+  phone: phoneSchema,
+  address: z.string().max(300).optional().or(z.literal("")),
+})

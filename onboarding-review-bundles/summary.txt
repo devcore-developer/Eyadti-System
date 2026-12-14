@@ -1,0 +1,13 @@
+﻿NEXORA ONBOARDING REVIEW COLLECTION
+Project root: D:\DevCore\Nexora
+Generated: 2026-12-14T00:02:12
+
+Files:
+- bundle-1-foundations.txt
+- bundle-2-login-provisioning-email.txt
+- bundle-3-public-portal-ui-api.txt
+- bundle-4-subscriptions-dependencies.txt
+
+No .env files or environment variable values are collected.
+Missing candidate paths are marked [MISSING].
+The collector also discovers files by filename/content. Check each bundle's FILE headers.

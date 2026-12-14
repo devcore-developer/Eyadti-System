@@ -1,0 +1,2486 @@
+﻿NEXORA REVIEW - 1 FOUNDATIONS | ROOT: D:\DevCore\Nexora
+
+================================================================================================
+FILE: prisma/schema.prisma
+================================================================================================
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  DOCTOR
+  RECEPTIONIST
+}
+
+enum InvoiceStatus {
+  PAID
+  UNPAID
+  PARTIAL
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  INSURANCE
+  OTHER
+  REFUND
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  SUSPENDED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+// â”€â”€ Task 4: Ø§Ù„Ø¹Ù…Ø± Ø§Ù„Ù…Ø±Ù† (Flexible Age) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+enum AgeSource {
+  EXACT_DOB
+  BIRTH_YEAR
+  AGE_ONLY
+}
+
+enum AttachmentCategory {
+  LAB_RESULT
+  XRAY
+  MRI
+  CT_SCAN
+  PRESCRIPTION
+  MEDICAL_REPORT
+  THREE_D_MODEL
+  OTHER
+}
+
+enum NotificationType {
+  APPOINTMENT_CREATED
+  APPOINTMENT_UPDATED
+  APPOINTMENT_CANCELLED
+  APPOINTMENT_REMINDER
+  PATIENT_CREATED
+  INVOICE_CREATED
+  INVOICE_PAID
+  PRESCRIPTION_CREATED
+  SYSTEM
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ReminderType {
+  TWENTY_FOUR_HOURS_BEFORE
+  TWO_HOURS_BEFORE
+  THIRTY_MINUTES_BEFORE
+}
+
+enum ReminderStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum BookingSource {
+  WEBSITE
+  PHONE
+  RECEPTION
+  WHATSAPP
+}
+
+enum CodeType {
+  SIGNUP
+  SUBSCRIPTION
+}
+
+enum AnnouncementType {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum AnnouncementStatus {
+  ACTIVE
+  ARCHIVED
+  DELETED
+}
+
+enum PaymentWorkflow {
+  PAY_BEFORE_VISIT
+  PAY_AFTER_VISIT
+  SPLIT_PAYMENT
+}
+
+// â”€â”€ Multi-Branch Support â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Branch {
+  id        String   @id @default(cuid())
+  clinicId  String
+  name      String
+  code      String
+  address   String?
+  city      String?
+  phone     String?
+  email     String?
+  managerId String?
+  nameAr    String?
+  nameEn    String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clinic  Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  manager User?  @relation("BranchManager", fields: [managerId], references: [id], onDelete: SetNull)
+
+  patients          Patient[]
+  appointments      Appointment[]
+  invoices          Invoice[]
+  payments          Payment[]
+  users             User[]
+  visits            Visit[]
+  prescriptions     Prescription[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  bookings          Booking[]
+  doctorSchedules   DoctorSchedule[]
+  userBranches      UserBranch[]
+  doctorBranches    DoctorBranch[]
+  doctorAttendances DoctorAttendance[]
+
+  @@unique([clinicId, code])
+  @@index([clinicId])
+  @@map("branches")
+}
+
+model UserBranch {
+  id       String @id @default(cuid())
+  userId   String
+  branchId String
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, branchId])
+  @@map("user_branches")
+}
+
+model DoctorBranch {
+  id       String @id @default(cuid())
+  doctorId String
+  branchId String
+
+  doctor User   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, branchId])
+  @@map("doctor_branches")
+}
+
+// â”€â”€ Core Models â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model User {
+  id                String    @id @default(cuid())
+  name              String
+  email             String    @unique
+  specialty         String?
+  degree            String?
+  password          String?
+  nameAr            String?
+  nameEn            String?
+  resetToken        String?
+  resetTokenExpires DateTime?
+  role              Role      @default(RECEPTIONIST)
+  isDoctor          Boolean   @default(false)
+  allBranchAccess   Boolean   @default(false)
+
+  appointmentDuration  Int @default(30)
+  maxDailyAppointments Int @default(20)
+
+  clinicId String
+  clinic   Clinic @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+
+  ownedClinics            Clinic[]                @relation("ClinicOwner")
+  managedBranches         Branch[]                @relation("BranchManager")
+  appointments            Appointment[]
+  visits                  Visit[]
+  attachments             Attachment[]
+  prescriptions           Prescription[]
+  schedules               DoctorSchedule[]
+  notifications           Notification[]
+  branches                Branch[]
+  auditLogs               AuditLog[]
+  payments                Payment[]
+  primaryPatients         Patient[]               @relation("PatientPrimaryDoctor")
+  createdFeatureOverrides ClinicFeatureOverride[] @relation("ClinicFeatureOverrideCreator")
+  notificationSettings    NotificationSettings?
+  doctorBookings          Booking[]               @relation("DoctorBookings")
+  userBranches            UserBranch[]
+  doctorBranches          DoctorBranch[]
+  doctorAttendances       DoctorAttendance[]
+  labOrdersOrderedBy      LabOrder[]              @relation("LabOrdersOrderedBy")
+  labSamplesCollectedBy   LabSample[]             @relation("LabSamplesCollectedBy")
+  labSamplesReceivedBy    LabSample[]             @relation("LabSamplesReceivedBy")
+  labResultsEnteredBy     LabResult[]             @relation("LabResultsEnteredBy")
+  labResultsVerifiedBy    LabResult[]             @relation("LabResultsVerifiedBy")
+  labReportsReleasedBy    LabReport[]             @relation("LabReportsReleasedBy")
+  labReportsAmendedBy     LabReport[]             @relation("LabReportsAmendedBy")
+
+  emailVerified DateTime?
+  image         String?
+
+  // â”€â”€ Task 3: Granular Receptionist Permissions â”€â”€
+  permissionProfile           UserPermissionProfile?
+  updatedReceptionistProfiles UserPermissionProfile[] @relation("ReceptionistProfileUpdater")
+  status                      String                  @default("ACTIVE")
+
+  usedActivationCodes    ActivationCode[] @relation("CodeUser")
+  createdActivationCodes ActivationCode[] @relation("CodeCreator")
+  accounts               Account[]
+  sessions               Session[]
+  announcements          Announcement[]   @relation("AnnouncementCreator")
+  createdTestimonials    Testimonial[]    @relation("TestimonialCreator")
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  @@index([clinicId])
+  @@index([email])
+  @@map("users")
+}
+
+model Clinic {
+  id                      String                   @id @default(cuid())
+  name                    String
+  slug                    String                   @unique
+  address                 String?
+  phone                   String?
+  logoUrl                 String?
+  ownerId                 String?
+  nameAr                  String?
+  nameEn                  String?
+  owner                   User?                    @relation("ClinicOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  users                   User[]
+  patients                Patient[]
+  appointments            Appointment[]
+  invoices                Invoice[]
+  payments                Payment[]
+  visits                  Visit[]
+  prescriptions           Prescription[]
+  subscription            Subscription?
+  settings                ClinicSettings?
+  workingHours            ClinicWorkingHours[]
+  notifications           Notification[]
+  superAdminNotifications SuperAdminNotification[]
+  bookings                Booking[]
+  auditLogs               AuditLog[]
+  featureOverrides        ClinicFeatureOverride[]
+  doctorAttendances       DoctorAttendance[]
+  branches                Branch[]
+  galleryItems            GalleryItem[]
+  usedActivationCodes     ActivationCode[]
+  operationalStatus       String                   @default("ACTIVE")
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  clinicServices          ClinicService[]
+  laboratoryConfig        LaboratoryConfig?
+  testCategories          TestCategory[]
+  laboratoryTests         LaboratoryTest[]
+  referenceRanges         ReferenceRange[]
+  labOrders               LabOrder[]
+  labSamples              LabSample[]
+  labResults              LabResult[]
+  labReports              LabReport[]
+  clinicVisitTypes        ClinicVisitType[]
+
+  @@index([ownerId])
+  @@index([phone])
+  @@map("clinics")
+}
+
+model Patient {
+  id              String                   @id @default(cuid())
+  fullName        String
+  phone           String
+  email           String?
+  archivedAt      DateTime?
+  gender          Gender
+  dateOfBirth       DateTime?
+  birthYear         Int?
+  ageAtRegistration Int?
+  ageRecordedAt     DateTime?
+  ageSource         AgeSource?
+  address         String?
+  allergies       PatientAllergy[]
+  medicalHistory  PatientMedicalHistory[]
+  surgicalHistory PatientSurgicalHistory[]
+  clinicId        String
+  branchId        String?
+  primaryDoctorId String?
+  clinic          Clinic                   @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  branch          Branch?                  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  primaryDoctor   User?                    @relation("PatientPrimaryDoctor", fields: [primaryDoctorId], references: [id], onDelete: SetNull)
+  appointments    Appointment[]
+  invoices        Invoice[]
+  visits          Visit[]
+  attachments     Attachment[]
+  prescriptions   Prescription[]
+  bookings        Booking[]
+  galleryItems    GalleryItem[]
+  labOrders       LabOrder[]
+  labReports      LabReport[]
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  @@index([clinicId])
+  @@index([branchId])
+  @@index([primaryDoctorId])
+  @@index([phone])
+  @@index([email])
+  @@index([clinicId, archivedAt])
+  @@map("patients")
+}
+
+// â”€â”€ Invoice Items â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model InvoiceItem {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  quantity    Int
+  unitPrice   Decimal  @db.Decimal(10, 2)
+  createdAt   DateTime @default(now())
+
+  @@index([invoiceId])
+  @@map("invoice_items")
+}
+
+// â”€â”€ Invoices (Phase 22E Enhanced) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Invoice {
+  id            String        @id @default(cuid())
+  invoiceNumber String?       @unique
+  patientId     String
+  patient       Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  clinicId      String
+  branchId      String?
+  clinic        Clinic        @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  branch        Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  appointmentId String? // â† NEW
+  appointment   Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull) // â† NEW
+  amount        Decimal       @db.Decimal(10, 2)
+  tax           Decimal       @default(0) @db.Decimal(10, 2)
+  discount      Decimal       @default(0) @db.Decimal(10, 2)
+  dueDate       DateTime?
+  notes         String?
+  status        InvoiceStatus @default(UNPAID)
+  items         InvoiceItem[]
+  payments      Payment[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  labOrders     LabOrder[]
+
+  @@index([patientId])
+  @@index([clinicId])
+  @@index([branchId])
+  @@index([appointmentId]) // â† NEW
+  @@index([status])
+  @@index([dueDate])
+  @@index([createdAt])
+  @@map("invoices")
+}
+
+// â”€â”€ Payments (Phase 22E) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Payment {
+  id           String        @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount       Decimal       @db.Decimal(10, 2)
+  method       PaymentMethod @default(CASH)
+  reference    String?
+  notes        String?
+  recordedById String
+  recordedBy   User          @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  clinicId     String
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  branchId     String?
+  branch       Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([invoiceId])
+  @@index([clinicId])
+  @@index([branchId])
+  @@index([recordedById])
+  @@index([method])
+  @@index([createdAt])
+  @@map("payments")
+}
+
+// â”€â”€ SaaS Plans & Subscriptions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Plan {
+  id                        String   @id @default(cuid())
+  name                      String   @unique
+  slug                      String   @unique
+  description               String?
+  monthlyPrice              Float    @default(0)
+  yearlyPrice               Float    @default(0)
+  maxDoctors                Int      @default(1)
+  maxUsers                  Int      @default(3) // â† ØªØºÙŠÙŠØ± Ù…Ù† 2 Ø¥Ù„Ù‰ 3
+  maxPatients               Int      @default(500)
+  maxBranches               Int      @default(1)
+  maxMonthlyVisits          Int      @default(200) // â† ØªØºÙŠÙŠØ± Ù…Ù† 100 Ø¥Ù„Ù‰ 200
+  onlineBookingEnabled      Boolean  @default(false)
+  analyticsEnabled          Boolean  @default(false)
+  whatsappEnabled           Boolean  @default(false)
+  auditLogsEnabled          Boolean  @default(false)
+  galleryEnabled            Boolean  @default(false)
+  advancedInvoicesEnabled   Boolean  @default(false)
+  doctorSchedulesEnabled    Boolean  @default(true)
+  queueManagementEnabled    Boolean  @default(false)
+  waitingRoomDisplayEnabled Boolean  @default(false)
+  doctorAttendanceEnabled   Boolean  @default(false)
+  active                    Boolean  @default(true)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  subscriptions   Subscription[]
+  activationCodes ActivationCode[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  clinicId         String             @unique
+  clinic           Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  planId           String
+  plan             Plan               @relation(fields: [planId], references: [id], onDelete: Restrict)
+  status           SubscriptionStatus @default(TRIAL)
+  startDate        DateTime           @default(now())
+  endDate          DateTime?
+  currentPeriodEnd DateTime?
+  trialEndsAt      DateTime?
+  cancelledAt      DateTime?
+  amountPaid       Float?             @default(0)
+  billingCycle     String?            @default("MONTHLY")
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([status])
+  @@index([endDate])
+  @@map("subscriptions")
+}
+
+// â”€â”€ Activation Codes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model ActivationCode {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  type            CodeType  @default(SUBSCRIPTION)
+  durationDays    Int       @default(30)
+  isUsed          Boolean   @default(false)
+  status          String    @default("AVAILABLE")
+  usedByClinicId  String?
+  usedByUserId    String?
+  usedByEmail     String?
+  createdByUserId String?
+  usedAt          DateTime?
+  expiresAt       DateTime?
+  planId          String?
+  createdAt       DateTime  @default(now())
+
+  usedByClinic  Clinic? @relation(fields: [usedByClinicId], references: [id], onDelete: SetNull)
+  usedByUser    User?   @relation("CodeUser", fields: [usedByUserId], references: [id], onDelete: SetNull)
+  createdByUser User?   @relation("CodeCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  plan          Plan?   @relation(fields: [planId], references: [id], onDelete: SetNull)
+
+  @@index([code])
+  @@index([isUsed])
+  @@index([status])
+  @@map("activation_codes")
+}
+
+// â”€â”€ Auth Models â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id String @id @default(cuid())
+
+  sessionToken String @unique
+
+  userId String
+
+  expires DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+
+  token String @unique
+
+  expires DateTime
+
+  @@unique([identifier, token])
+}
+
+model VisitComplaint {
+  id          String @id @default(cuid())
+  visitId     String
+  complaintId String
+
+  visit     Visit     @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Restrict)
+
+  @@index([visitId])
+}
+
+model VisitDiagnosis {
+  id          String @id @default(cuid())
+  visitId     String
+  diagnosisId String
+
+  severity String?
+  notes    String?
+
+  visit     Visit     @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  diagnosis Diagnosis @relation(fields: [diagnosisId], references: [id], onDelete: Restrict)
+}
+
+model VisitTreatmentPlan {
+  id          String  @id @default(cuid())
+  visitId     String
+  treatmentId String?
+
+  visit Visit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+}
+
+// â”€â”€ Treatment Templates â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model TreatmentTemplate {
+  id        String   @id @default(cuid())
+  title     String
+  content   String
+  specialty String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([title])
+  @@map("treatment_templates")
+}
+
+// â”€â”€ Patient Attachments â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Attachment {
+  id           String             @id @default(cuid())
+  patientId    String
+  uploadedById String
+  fileName     String
+  fileUrl      String
+  fileType     String
+  category     AttachmentCategory
+  fileSize     Int
+  createdAt    DateTime           @default(now())
+
+  patient    Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  uploadedBy User    @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([category])
+  @@map("attachments")
+}
+
+// â”€â”€ Electronic Prescriptions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Prescription {
+  id         String   @id @default(cuid())
+  clinicId   String
+  branchId   String?
+  patientId  String
+  doctorId   String
+  visitId    String?  @unique
+  complaints String?
+  diagnoses  String?
+  treatment  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  clinic  Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  branch  Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  patient Patient            @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor  User               @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  visit   Visit?             @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  items   PrescriptionItem[]
+
+  @@index([clinicId])
+  @@index([branchId])
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([visitId])
+  @@map("prescriptions")
+}
+
+model PrescriptionItem {
+  id             String  @id @default(cuid())
+  prescriptionId String
+  medicationName String
+  dosage         String
+  frequency      String
+  duration       String
+  instructions   String?
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([prescriptionId])
+  @@map("prescription_items")
+}
+
+// â”€â”€ Clinic Branding, Settings & Configuration â”€â”€â”€â”€â”€â”€â”€â”€
+
+model ClinicSettings {
+  id                         String          @id @default(cuid())
+  clinicId                   String          @unique
+  clinicName                 String
+  logoUrl                    String?
+  address                    String?
+  locationUrl                String?
+  phone                      String?
+  email                      String?
+  website                    String?
+  taxNumber                  String?
+  currency                   String          @default("EGP")
+  timezone                   String          @default("Africa/Cairo")
+  defaultAppointmentDuration Int             @default(30)
+  dateFormat                 String          @default("dd/MM/yyyy")
+  timeFormat                 String          @default("24h")
+  enableNotifications        Boolean         @default(true)
+  enableOnlineBooking        Boolean         @default(false)
+  whatsappInstanceName       String?
+  paymentWorkflow            PaymentWorkflow @default(PAY_AFTER_VISIT)
+  createdAt                  DateTime        @default(now())
+  updatedAt                  DateTime        @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@map("clinic_settings")
+}
+
+model ClinicWorkingHours {
+  id        String  @id @default(cuid())
+  clinicId  String
+  dayOfWeek Int
+  startTime String  @default("09:00")
+  endTime   String  @default("17:00")
+  isClosed  Boolean @default(false)
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, dayOfWeek])
+  @@map("clinic_working_hours")
+}
+
+model DoctorSchedule {
+  id          String  @id @default(cuid())
+  doctorId    String
+  branchId    String?
+  dayOfWeek   Int
+  startTime   String  @default("09:00")
+  endTime     String  @default("17:00")
+  isAvailable Boolean @default(true)
+
+  doctor User    @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@unique([doctorId, branchId, dayOfWeek])
+  @@map("doctor_schedules")
+}
+
+// â”€â”€ Notifications & Reminders â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Notification {
+  id                String           @id @default(cuid())
+  clinicId          String
+  branchId          String?
+  userId            String
+  title             String
+  message           String
+  type              NotificationType @default(SYSTEM)
+  priority          Priority         @default(MEDIUM)
+  isRead            Boolean          @default(false)
+  relatedEntityType String?
+  relatedEntityId   String?
+  createdAt         DateTime         @default(now())
+  readAt            DateTime?
+
+  clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId])
+  @@index([branchId])
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("WHATSAPP_INTEGRATION")
+}
+
+model Reminder {
+  id            String         @id @default(cuid())
+  appointmentId String
+  reminderType  ReminderType
+  scheduledFor  DateTime
+  sentAt        DateTime?
+  status        ReminderStatus @default(PENDING)
+  createdAt     DateTime       @default(now())
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([appointmentId])
+  @@index([status, scheduledFor])
+  @@map("reminders")
+}
+
+model NotificationSettings {
+  id                   String  @id @default(cuid())
+  userId               String  @unique
+  enableInApp          Boolean @default(true)
+  enableEmail          Boolean @default(false)
+  enableSMS            Boolean @default(false)
+  enableWhatsApp       Boolean @default(false)
+  appointmentReminders Boolean @default(true)
+  invoiceNotifications Boolean @default(true)
+  systemNotifications  Boolean @default(true)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_settings")
+}
+
+// â”€â”€ Online Booking â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Booking {
+  id            String        @id @default(cuid())
+  appointmentId String        @unique
+  patientId     String
+  doctorId      String
+  clinicId      String
+  branchId      String?
+  status        BookingStatus @default(PENDING)
+  source        BookingSource @default(WEBSITE)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient     Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      User        @relation("DoctorBookings", fields: [doctorId], references: [id], onDelete: Cascade)
+  clinic      Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  branch      Branch?     @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId])
+  @@index([branchId])
+  @@index([doctorId])
+  @@index([status])
+  @@map("bookings")
+}
+
+// â”€â”€ Audit Logs & Activity Tracking â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  clinicId   String
+  branchId   String?
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  oldValues  Json?
+  newValues  Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+  @@index([branchId])
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+// â”€â”€ Medical Dictionary & Smart Autocomplete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Medication {
+  id          String   @id @default(cuid())
+  tradeName   String
+  genericName String?
+  strength    String?
+  dosageForm  String?
+  createdAt   DateTime @default(now())
+
+  @@index([tradeName])
+  @@index([genericName])
+  @@map("medications")
+}
+
+model Diagnosis {
+  id        String   @id @default(cuid())
+  name      String
+  icd10Code String?
+  createdAt DateTime @default(now())
+
+  visitDiagnoses VisitDiagnosis[]
+
+  @@unique([name])
+  @@index([name])
+  @@map("diagnoses")
+}
+
+model Complaint {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  visitComplaints VisitComplaint[]
+
+  @@index([name])
+  @@map("complaints")
+}
+
+model GalleryItem {
+  id              String   @id @default(cuid())
+  clinicId        String
+  patientId       String
+  title           String?
+  description     String?
+  beforeImageUrls String[]
+  afterImageUrls  String[]
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  clinic  Clinic  @relation(fields: [clinicId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([clinicId])
+  @@index([patientId])
+}
+
+model PatientAllergy {
+  id        String   @id @default(cuid())
+  patientId String
+  allergen  String
+  reaction  String?
+  severity  String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([patientId, allergen])
+  @@index([patientId])
+  @@map("patient_allergies")
+}
+
+model PatientMedicalHistory {
+  id          String    @id @default(cuid())
+  patientId   String
+  condition   String
+  status      String?
+  diagnosedAt DateTime?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([patientId, condition])
+  @@index([patientId])
+  @@map("patient_medical_histories")
+}
+
+model PatientSurgicalHistory {
+  id          String    @id @default(cuid())
+  patientId   String
+  procedure   String
+  performedAt DateTime?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([patientId, procedure])
+  @@index([patientId])
+  @@map("patient_surgical_histories")
+}
+
+model AllergyDict {
+  id        String   @id @default(cuid())
+  name      String
+  category  String?
+  createdAt DateTime @default(now())
+
+  @@unique([name])
+  @@index([name])
+  @@map("allergy_dictionary")
+}
+
+model SurgeryDict {
+  id        String   @id @default(cuid())
+  name      String
+  specialty String?
+  createdAt DateTime @default(now())
+
+  @@unique([name])
+  @@index([name])
+  @@map("surgery_dictionary")
+}
+
+model MedicalHistoryDict {
+  id       String  @id @default(cuid())
+  name     String  @unique
+  category String?
+
+  @@index([name])
+  @@map("medical_history_dictionary")
+}
+
+// â”€â”€ Modify existing Appointment Model â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Appointment {
+  id        String            @id @default(cuid())
+  patientId String
+  patient   Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctorId  String
+  doctor    User              @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  clinicId  String
+  branchId  String?
+  clinic    Clinic            @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  branch    Branch?           @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  dateTime  DateTime
+  notes     String?
+  type      AppointmentType   @default(SCHEDULED)
+  status    AppointmentStatus @default(SCHEDULED)
+
+  // â”€â”€ Task 4 (Â§31/Â§32): Visit Type & Price Snapshot â€” Ø«Ø§Ø¨Øª Ø¨Ø¹Ø¯ Ø§Ù„Ø­Ø¬Ø² â”€â”€
+  visitTypeId           String?
+  visitType             ClinicVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: SetNull)
+  visitTypeName         String?
+  basePrice             Decimal?         @db.Decimal(10, 2)
+  finalPrice            Decimal?         @db.Decimal(10, 2)
+  priceOverridden       Boolean          @default(false)
+  priceOverrideReason   String?
+  priceOverriddenById   String?
+  priceOverriddenByName String?
+  priceOverriddenAt     DateTime?
+
+  arrivedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  visit     Visit?
+  reminders Reminder[]
+  booking   Booking?
+  invoices  Invoice[] // â† NEW
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([clinicId])
+  @@index([branchId])
+  @@index([dateTime])
+  @@index([status])
+  @@map("appointments")
+}
+
+// â”€â”€ Modify existing Visit Model â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Visit {
+  id        String   @id @default(cuid())
+  clinicId  String
+  branchId  String?
+  patientId String
+  doctorId  String
+  visitDate DateTime
+  notes     String?
+
+  // New Fields for Workflow
+  appointmentId String?     @unique
+  status        VisitStatus @default(WAITING)
+  queueNumber   Int?
+  priority      Priority    @default(MEDIUM)
+  checkedInAt   DateTime?
+
+  // â”€â”€ Task 4 (Â§31/Â§32): Visit Type & Price Snapshot â€” Ø«Ø§Ø¨Øª Ø¨Ø¹Ø¯ Ø§Ù„Ø­Ø¬Ø² â”€â”€
+  visitTypeId           String?
+  visitType             ClinicVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: SetNull)
+  visitTypeName         String?
+  basePrice             Decimal?         @db.Decimal(10, 2)
+  priceOverridden       Boolean          @default(false)
+  priceOverrideReason   String?
+  priceOverriddenById   String?
+  priceOverriddenByName String?
+  priceOverriddenAt     DateTime?
+  finalPrice      Decimal?         @db.Decimal(10, 2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clinic         Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  branch         Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  patient        Patient              @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor         User                 @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointment    Appointment?         @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  complaints     VisitComplaint[]
+  diagnoses      VisitDiagnosis[]
+  treatmentPlans VisitTreatmentPlan[]
+  prescription   Prescription?
+
+  @@index([clinicId])
+  @@index([branchId])
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([status])
+  @@map("visits")
+}
+
+// â”€â”€ IMPORTANT: Update AppointmentStatus Enum â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum AppointmentType {
+  SCHEDULED
+  WALK_IN
+  EMERGENCY
+}
+
+enum VisitStatus {
+  CHECKED_IN
+  WAITING
+  WITH_DOCTOR
+  PROCEDURE
+  BILLING
+  COMPLETED
+}
+
+// â”€â”€ Announcements & Platform Broadcaster â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model Announcement {
+  id      String           @id @default(cuid())
+  title   String
+  message String
+  type    AnnouncementType @default(INFO)
+
+  // Targeting
+  targetAll       Boolean  @default(false)
+  targetClinicIds String[] @default([])
+  targetPlanIds   String[] @default([])
+
+  // Scheduling
+  startsAt DateTime  @default(now())
+  endsAt   DateTime?
+
+  // Configuration
+  status              AnnouncementStatus @default(ACTIVE)
+  isDismissible       Boolean            @default(true)
+  requireConfirmation Boolean            @default(false)
+
+  // Creator
+  createdByUserId String?
+  createdByUser   User?   @relation("AnnouncementCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  reads AnnouncementRead[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("announcements")
+}
+
+model AnnouncementRead {
+  id             String   @id @default(cuid())
+  announcementId String
+  clinicId       String
+  userId         String
+  readAt         DateTime @default(now())
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@unique([announcementId, clinicId, userId])
+  @@index([clinicId])
+  @@index([announcementId])
+  @@map("announcement_reads")
+}
+
+model SuperAdminNotification {
+  id        String  @id @default(cuid())
+  type      String
+  title     String
+  message   String
+  isRead    Boolean @default(false)
+  actionUrl String?
+  clinicId  String?
+  clinic    Clinic? @relation(fields: [clinicId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([isRead])
+  @@map("super_admin_notifications")
+}
+
+model Testimonial {
+  id            String   @id @default(cuid())
+  name          String
+  clinicName    String
+  position      String?
+  photoUrl      String?
+  review        String
+  rating        Int      @default(5)
+  displayOrder  Int      @default(0)
+  isPublished   Boolean  @default(false)
+  createdById   String?
+  createdByUser User?    @relation("TestimonialCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([isPublished, displayOrder])
+  @@map("testimonials")
+}
+
+model DoctorAttendance {
+  id           String    @id @default(cuid())
+  clinicId     String
+  branchId     String?
+  doctorId     String
+  date         DateTime  @db.Date
+  checkInTime  DateTime?
+  checkOutTime DateTime?
+  status       String    @default("ABSENT")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  doctor User    @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, date])
+  @@index([clinicId, date])
+  @@index([branchId, date])
+  @@map("doctor_attendance")
+}
+
+// â”€â”€ Clinic Services / Pricing Catalog â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+model ClinicService {
+  id        String   @id @default(cuid())
+  clinicId  String
+  name      String
+  price     Decimal  @db.Decimal(10, 2)
+  category  String?
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, name])
+  @@index([clinicId, isActive])
+  @@map("clinic_services")
+}
+
+// â”€â”€ Task 4: ÙƒØªØ§Ù„ÙˆØ¬ Ø£Ù†ÙˆØ§Ø¹ Ø§Ù„Ø²ÙŠØ§Ø±Ø§Øª (Visit Types Catalog) â”€â”€
+model ClinicVisitType {
+  id           String   @id @default(cuid())
+  clinicId     String
+  clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  name         String
+  nameAr       String?
+  description  String?
+  defaultPrice Decimal  @default(0) @db.Decimal(10, 2)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  appointments Appointment[]
+  visits       Visit[]
+
+  @@unique([clinicId, name])
+  @@index([clinicId, isActive])
+  @@map("clinic_visit_types")
+}
+
+model LaboratoryConfig {
+  id           String   @id @default(cuid())
+  clinicId     String   @unique
+  clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  isEnabled    Boolean  @default(false)
+  labName      String?
+  address      String?
+  phone        String?
+  email        String?
+  reportHeader String?
+  reportFooter String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model TestCategory {
+  id        String           @id @default(cuid())
+  clinicId  String
+  clinic    Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  name      String
+  nameAr    String?
+  tests     LaboratoryTest[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@unique([clinicId, name])
+  @@index([clinicId])
+}
+
+model LaboratoryTest {
+  id             String          @id @default(cuid())
+  clinicId       String
+  clinic         Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  categoryId     String
+  category       TestCategory    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name           String
+  nameAr         String?
+  code           String?
+  specimenType   String?
+  method         String?
+  description    String?
+  price          Decimal         @default(0) @db.Decimal(10, 2)
+  turnaroundTime String?
+  isActive       Boolean         @default(true)
+  parameters     TestParameter[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([clinicId, code])
+  @@index([clinicId, categoryId])
+}
+
+model TestParameter {
+  id              String           @id @default(cuid())
+  testId          String
+  test            LaboratoryTest   @relation(fields: [testId], references: [id], onDelete: Cascade)
+  name            String
+  nameAr          String?
+  code            String?
+  resultType      String           @default("NUMERIC") // NUMERIC, TEXT, POSITIVE_NEGATIVE, CATEGORICAL
+  unit            String?
+  displayOrder    Int              @default(0)
+  isActive        Boolean          @default(true)
+  referenceRanges ReferenceRange[]
+  results         LabResult[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([testId])
+}
+
+model ReferenceRange {
+  id            String        @id @default(cuid())
+  parameterId   String
+  parameter     TestParameter @relation(fields: [parameterId], references: [id], onDelete: Cascade)
+  clinicId      String
+  clinic        Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  sex           String? // MALE, FEMALE, ANY
+  ageMin        Float?
+  ageMax        Float?
+  ageUnit       String? // YEARS, MONTHS, DAYS
+  lowerLimit    Float?
+  upperLimit    Float?
+  criticalLow   Float?
+  criticalHigh  Float?
+  referenceText String? // For qualitative results (e.g., "Negative")
+  method        String?
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([parameterId])
+  @@index([clinicId])
+}
+
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// LABORATORY MODULE - PHASE 3 (Orders & Samples)
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+
+enum LabOrderStatus {
+  ORDERED
+  SAMPLE_COLLECTED
+  SAMPLE_RECEIVED
+  PROCESSING
+  RESULTED
+  VERIFIED
+  REPORTED
+  CANCELLED
+}
+
+enum LabOrderPriority {
+  ROUTINE
+  URGENT
+  STAT
+}
+
+enum LabSampleStatus {
+  COLLECTED
+  RECEIVED
+  PROCESSING
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+model LabOrder {
+  id              String           @id @default(cuid())
+  clinicId        String
+  clinic          Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patientId       String
+  patient         Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  orderNumber     String
+  status          LabOrderStatus   @default(ORDERED)
+  priority        LabOrderPriority @default(ROUTINE)
+  orderedById     String
+  orderedBy       User             @relation("LabOrdersOrderedBy", fields: [orderedById], references: [id])
+  referringDoctor String?
+  notes           String?
+  invoiceId       String?
+  orderedAt       DateTime         @default(now())
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  items           LabOrderItem[]
+  samples         LabSample[]
+  results         LabResult[]
+  reports         LabReport[]
+  invoice         Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([clinicId, orderNumber])
+  @@index([clinicId, status])
+  @@index([clinicId, patientId])
+}
+
+model LabOrderItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     LabOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  testId    String
+  testName  String
+  testCode  String?
+  price     Decimal  @db.Decimal(10, 2)
+  createdAt DateTime @default(now())
+}
+
+model LabSample {
+  id                  String          @id @default(cuid())
+  clinicId            String
+  clinic              Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  orderId             String
+  order               LabOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sampleNumber        String
+  specimenType        String
+  status              LabSampleStatus @default(COLLECTED)
+  collectedAt         DateTime        @default(now())
+  collectedById       String
+  collectedBy         User            @relation("LabSamplesCollectedBy", fields: [collectedById], references: [id])
+  receivedAt          DateTime?
+  receivedById        String?
+  receivedBy          User?           @relation("LabSamplesReceivedBy", fields: [receivedById], references: [id])
+  processingStartedAt DateTime?
+  notes               String?
+  rejectionReason     String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@unique([clinicId, sampleNumber])
+  @@index([clinicId, status])
+}
+
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// LABORATORY MODULE - PHASE 4 (Results & Verification)
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+
+enum LabResultStatus {
+  PENDING
+  ENTERED
+  READY_FOR_VERIFICATION
+  VERIFIED
+  REJECTED
+}
+
+model LabResult {
+  id          String        @id @default(cuid())
+  clinicId    String
+  clinic      Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  orderId     String
+  order       LabOrder      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItemId String
+  parameterId String
+  parameter   TestParameter @relation(fields: [parameterId], references: [id], onDelete: Cascade)
+
+  // Result Values
+  numericValue     Float?
+  textValue        String?
+  qualitativeValue String?
+  unit             String?
+
+  // Reference Range Snapshot (Historical Safety)
+  refLower     Float?
+  refUpper     Float?
+  refText      String?
+  criticalLow  Float?
+  criticalHigh Float?
+
+  // Evaluation
+  flag    String? // NORMAL, LOW, HIGH, CRITICAL_LOW, CRITICAL_HIGH
+  comment String?
+
+  // Workflow
+  status          LabResultStatus @default(PENDING)
+  enteredById     String
+  enteredBy       User            @relation("LabResultsEnteredBy", fields: [enteredById], references: [id])
+  enteredAt       DateTime        @default(now())
+  verifiedById    String?
+  verifiedBy      User?           @relation("LabResultsVerifiedBy", fields: [verifiedById], references: [id])
+  verifiedAt      DateTime?
+  rejectionReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([orderId, parameterId])
+  @@index([clinicId, orderId])
+}
+
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// LABORATORY MODULE - PHASE 5 (Reports & History)
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+
+enum LabReportStatus {
+  DRAFT
+  READY
+  RELEASED
+  AMENDED
+  CANCELLED
+}
+
+model LabReport {
+  id        String   @id @default(cuid())
+  clinicId  String
+  clinic    Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  orderId   String
+  order     LabOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  reportNumber String          @unique
+  version      Int             @default(1)
+  status       LabReportStatus @default(DRAFT)
+
+  // Historical Snapshot (JSON) - Stores results, ranges, patient info at time of release
+  reportData Json
+
+  generatedAt  DateTime  @default(now())
+  releasedAt   DateTime?
+  releasedById String?
+  releasedBy   User?     @relation("LabReportsReleasedBy", fields: [releasedById], references: [id])
+
+  amendedAt       DateTime?
+  amendedById     String?
+  amendedBy       User?     @relation("LabReportsAmendedBy", fields: [amendedById], references: [id])
+  amendmentReason String?
+  parentReportId  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clinicId, status])
+  @@index([patientId])
+}
+
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// Task 2 â€” Super Admin Per-Clinic Feature Overrides
+// A row here is an EXPLICIT override for one feature of one clinic.
+// No row = the clinic inherits its current subscription plan default.
+// "Use Plan Default" = delete the override row.
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+
+model ClinicFeatureOverride {
+  id              String    @id @default(cuid())
+  clinicId        String
+  clinic          Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  featureKey      String
+  enabled         Boolean
+  note            String?
+  expiresAt       DateTime?
+  createdByUserId String?
+  createdByUser   User?     @relation("ClinicFeatureOverrideCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([clinicId, featureKey])
+  @@index([clinicId])
+  @@map("clinic_feature_overrides")
+}
+
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// â”€â”€ Task 3: Granular Receptionist Permissions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// Per-user permission assignment for RECEPTIONIST accounts. Two-layer design:
+//   UserPermissionProfile.mode = "LEGACY" (or no row at all) â†’ the role's
+//     existing behavior (backward compatible, spec Â§18);
+//   mode = "CUSTOM" â†’ the stored UserPermission rows decide access
+//     (fail-closed: a catalog key without a granted row is denied).
+// Clinic-level feature entitlements stay completely separate (Task 2 models).
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+
+model UserPermissionProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  mode        String   @default("LEGACY") // LEGACY | CUSTOM (validated app-side)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy   User?            @relation("ReceptionistProfileUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  permissions UserPermission[]
+
+  @@index([updatedById])
+  @@map("user_permission_profiles")
+}
+
+model UserPermission {
+  id            String   @id @default(cuid())
+  profileId     String
+  permissionKey String
+  granted       Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  profile UserPermissionProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, permissionKey])
+  @@index([profileId])
+  @@map("user_permissions")
+}
+
+
+================================================================================================
+FILE: src/lib/password.ts
+================================================================================================
+// src/lib/password.ts
+import bcrypt from "bcryptjs";
+
+const SALT_ROUNDS = 12;
+
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, SALT_ROUNDS);
+}
+
+export async function comparePassword(
+  password: string,
+  hashedPassword: string
+): Promise<boolean> {
+  return bcrypt.compare(password, hashedPassword);
+}
+
+================================================================================================
+FILE: src/lib/auth.ts
+================================================================================================
+import NextAuth from "next-auth";
+import Credentials from "next-auth/providers/credentials";
+import { prisma } from "@/lib/db";
+import { comparePassword } from "@/lib/password";
+import { SubscriptionStatus } from "@prisma/client";
+import { checkAndExpireTrials } from "./services/trial-system";
+
+export const { handlers, signIn, signOut, auth } = NextAuth({
+  secret: process.env.AUTH_SECRET,
+  // âœ… ØªÙ… Ø¥Ø¶Ø§ÙØ© Ù‡Ø°Ø§ Ø§Ù„Ø³Ø·Ø± Ù„Ø­Ù„ Ù…Ø´ÙƒÙ„Ø© UnknownAction ÙÙŠ Next.js 16
+  trustHost: true, 
+  
+  pages: {
+    signIn: "/login",
+  },
+  session: {
+    strategy: "jwt",
+  },
+  providers: [
+    Credentials({
+      name: "credentials",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        password: { label: "Password", type: "password" },
+      },
+      async authorize(credentials) {
+        if (!credentials?.email || !credentials?.password) {
+          throw new Error("Email and password are required.");
+        }
+
+        const email = credentials.email as string;
+        const password = credentials.password as string;
+
+        const user = await prisma.user.findFirst({
+          where: { email: { equals: email, mode: "insensitive" } },
+        });
+
+        if (!user || !user.password) {
+          throw new Error("Incorrect email or password.");
+        }
+
+        const isValidPassword = await comparePassword(password, user.password);
+
+        if (!isValidPassword) {
+          throw new Error("Incorrect email or password.");
+        }
+
+        if (user.status === "SUSPENDED") {
+          throw new Error("This account has been suspended. Please contact support.");
+        }
+
+        if (user.status === "INACTIVE") {
+          throw new Error("This account is not active yet.");
+        }
+
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          clinicId: user.clinicId,
+        };
+      }
+    }),
+  ],
+  callbacks: {
+    async jwt({ token, user, trigger }) {
+      if (user) {
+        token.id = user.id!;
+        token.role = user.role;
+        token.clinicId = user.clinicId;
+        
+        if (user.clinicId) {
+          await checkAndExpireTrials(user.clinicId);
+          const subscription = await prisma.subscription.findUnique({
+            where: { clinicId: user.clinicId },
+          });
+          if (subscription) {
+            token.subscriptionStatus = subscription.status;
+            token.planId = subscription.planId;
+            token.trialEndsAt = subscription.trialEndsAt;
+            token.currentPeriodEnd = subscription.currentPeriodEnd;
+          } else {
+            token.subscriptionStatus = "EXPIRED";
+            token.planId = null;
+            token.trialEndsAt = null;
+            token.currentPeriodEnd = null;
+          }
+        } else {
+          token.subscriptionStatus = "SUPER_ADMIN";
+          token.planId = null;
+          token.trialEndsAt = null;
+          token.currentPeriodEnd = null;
+        }
+      }
+
+      if (trigger === "update") {
+        if (token.clinicId) {
+          await checkAndExpireTrials(token.clinicId as string);
+          const subscription = await prisma.subscription.findUnique({
+            where: { clinicId: token.clinicId as string },
+          });
+          if (subscription) {
+            token.subscriptionStatus = subscription.status;
+            token.planId = subscription.planId;
+            token.trialEndsAt = subscription.trialEndsAt;
+            token.currentPeriodEnd = subscription.currentPeriodEnd;
+          }
+        }
+      }
+
+      return token;
+    },
+
+    async session({ session, token }) {
+      if (session.user) {
+        session.user.id = token.id as string;
+        session.user.role = token.role as string;
+        session.user.clinicId = token.clinicId as string;
+        session.user.subscriptionStatus = token.subscriptionStatus as SubscriptionStatus | "SUPER_ADMIN" | "EXPIRED" | null;
+        session.user.planId = token.planId as string | null;
+        session.user.trialEndsAt = token.trialEndsAt as Date | null;
+        session.user.currentPeriodEnd = token.currentPeriodEnd as Date | null;
+      }
+      return session;
+    },
+  },
+});
+[MISSING] src/lib/session.ts
+
+================================================================================================
+FILE: middleware.ts
+================================================================================================
+import { auth } from "@/lib/auth";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+
+export const runtime = 'nodejs'
+
+interface AuthRequest extends NextRequest {
+  auth: any;
+}
+
+const ALLOWED_PATHS_WHEN_EXPIRED = [
+  "/settings/billing",
+  "/settings/subscriptions",
+  "/settings",
+  "/api/auth",
+];
+
+export default auth((req: AuthRequest) => {
+  const isLoggedIn = !!req.auth;
+  const { pathname } = req.nextUrl;
+
+  // 1. Ù„Ùˆ Ø¯Ø®Ù„ Ø¹Ù„Ù‰ Ø§Ù„Ø±Ø§Ø¨Ø· Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØŒ ÙˆØ¬Ù‡Ù‡ Ù„Ù„Ø¯Ø§Ø´Ø¨ÙˆØ±Ø¯ Ø£Ùˆ Ø§Ù„Ù„ÙˆØ¬ÙŠÙ†
+  if (pathname === "/") {
+    return NextResponse.redirect(new URL(isLoggedIn ? "/dashboard" : "/login", req.url));
+  }
+
+  // 2. Ù„Ùˆ Ù…Ø³Ø¬Ù„ ÙˆØ¯Ø®Ù„ Ø§Ù„Ù„ÙˆØ¬ÙŠÙ†ØŒ Ø§Ø±Ø¬Ø¹Ù‡ Ø§Ù„Ø¯Ø§Ø´Ø¨ÙˆØ±Ø¯
+  if (pathname === "/login" && isLoggedIn) {
+    return NextResponse.redirect(new URL("/dashboard", req.url));
+  }
+
+  const isProtectedRoute = pathname.startsWith("/dashboard") ||
+                           pathname.startsWith("/patients") ||
+                           pathname.startsWith("/appointments") ||
+                           pathname.startsWith("/settings") ||
+                           pathname.startsWith("/admin") ||
+                           pathname.startsWith("/super-admin") ||
+                           pathname.startsWith("/invoices")
+
+  // 3. Ù„Ùˆ Ù…Ø´ Ù…Ø³Ø¬Ù„ ÙˆØ¯Ø®Ù„ ØµÙØ­Ø© Ù…Ø­Ù…ÙŠØ©ØŒ Ø§Ø±Ø¬Ø¹Ù‡ Ø§Ù„Ù„ÙˆØ¬ÙŠÙ†
+  if (isProtectedRoute && !isLoggedIn) {
+    return NextResponse.redirect(new URL("/login", req.url));
+  }
+
+  // 4. ÙØ­Øµ Ø§Ù„Ø§Ø´ØªØ±Ø§ÙƒØ§Øª
+  if (isLoggedIn && req.auth?.user) {
+    const status = req.auth.user.subscriptionStatus;
+    const role = req.auth.user.role;
+    
+    if (role === "SUPER_ADMIN") {
+      return NextResponse.next();
+    }
+
+    const trialEndsAt = req.auth.user.trialEndsAt ? new Date(req.auth.user.trialEndsAt) : null;
+    const currentPeriodEnd = req.auth.user.currentPeriodEnd ? new Date(req.auth.user.currentPeriodEnd) : null;
+    
+    const now = new Date();
+    let isExpired = false;
+
+    if (status === "EXPIRED" || status === "SUSPENDED" || status === "CANCELLED") {
+      isExpired = true;
+    } else if (status === "TRIAL" && trialEndsAt && trialEndsAt < now) {
+      isExpired = true;
+    } else if (status === "ACTIVE" && currentPeriodEnd && currentPeriodEnd < now) {
+      isExpired = true;
+    }
+
+    if (isExpired) {
+      const isAllowed = ALLOWED_PATHS_WHEN_EXPIRED.some(path => pathname.startsWith(path));
+      
+      if (!isAllowed) {
+        const billingUrl = new URL("/settings/billing", req.url);
+        billingUrl.searchParams.set("expired", "1");
+        return NextResponse.redirect(billingUrl);
+      }
+    }
+  }
+
+  return NextResponse.next();
+});
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/webhooks).*)"],
+};
+[MISSING] src/middleware.ts
+[MISSING] src/app/middleware.ts
+[MISSING] auth.ts
+[MISSING] src/auth.ts
+
+================================================================================================
+FILE: src/lib/db.ts
+================================================================================================
+import { Pool } from "pg"
+import { PrismaPg } from "@prisma/adapter-pg"
+import { PrismaClient } from "@prisma/client"
+
+const globalForPrisma = globalThis as unknown as {
+  prisma: PrismaClient | undefined
+}
+
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error("DATABASE_URL is missing in .env file");
+}
+
+const pool = new Pool({ 
+  connectionString,
+  ssl: true 
+})
+
+const adapter = new PrismaPg(pool)
+
+export const prisma =
+  globalForPrisma.prisma ??
+  new PrismaClient({
+    adapter,
+    // âŒ Ù‚Ù…Ù†Ø§ Ø¨Ø­Ø°Ù "query" Ù…Ù† Ù‡Ù†Ø§ Ù„Ø£Ù†Ù‡Ø§ ØªØ³Ø¨Ø¨ Ø¨Ø·Ø¡ ÙˆØ³Ø¨Ø§Ù… ÙÙŠ Ø§Ù„Ù€ Terminal
+    // Ø³Ù†Ø¨Ù‚ÙŠ ÙÙ‚Ø· Ø¹Ù„Ù‰ Ø§Ù„Ø£Ø®Ø·Ø§Ø¡ ÙˆØ§Ù„ØªØ­Ø°ÙŠØ±Ø§Øª
+    log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
+  })
+
+if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma
+
+================================================================================================
+FILE: prisma.config.ts
+================================================================================================
+import "dotenv/config";
+import { defineConfig } from "prisma/config";
+
+export default defineConfig({
+  schema: "prisma/schema.prisma",
+  migrations: {
+    path: "prisma/migrations",
+    seed: "tsx prisma/seed.ts",
+  },
+  datasource: {
+    url: process.env.DATABASE_URL,
+  },
+});
+
+================================================================================================
+FILE: src\actions\auth.ts
+================================================================================================
+"use server";
+
+import { signIn, signOut } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { hashPassword } from "@/lib/password";
+import { signupSchema } from "@/lib/validations/auth";
+import type { SignupInput } from "@/lib/validations/auth";
+import { Prisma } from "@prisma/client";
+import { AuthError } from "next-auth";
+import { randomUUID } from "crypto";
+import { auditLog } from "@/lib/services/audit";
+import { headers } from "next/headers";
+import type { ActionResult } from "@/types";
+// â”€â”€ Task 3 Part 1: false "Something went wrong" flash fix â”€â”€
+import { isNextRedirectError } from "@/lib/auth/redirect-errors";
+
+const DEFAULT_TRIAL_DAYS = 7;
+
+// â”€â”€â”€ Login Action â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function loginAction(email: string, password: string): Promise<ActionResult> {
+  try {
+    await signIn("credentials", {
+      email,
+      password,
+      redirectTo: "/dashboard",
+    });
+    return { success: true };
+  } catch (error) {
+    // â”€â”€ Task 3 Part 1 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ÙÙŠ Auth.js v5ØŒ Ø§Ù„Ù€ redirect Ø¨ÙŠØªÙ†ÙØ° Ø¨Ø±Ù…ÙŠ Ø®Ø·Ø£ ØªØ­ÙƒÙ…ÙŠ digest ÙŠØ¨Ø¯Ø£ Ø¨Ù€
+    // "NEXT_REDIRECT". Ù„Ø§Ø²Ù… ÙŠØªØ¹Ø¯Ù‘ÙŠ Ø¨Ø±Ù‡ Ø§Ù„Ù€ Server Action Ø¹Ø´Ø§Ù† Ø§Ù„Ù…Ù„Ø§Ø­Ø© ØªØ­ØµÙ„ØŒ
+    // ÙØ¥Ø¹Ø§Ø¯Ø© Ø±Ù…ÙŠÙ‡ Ù‡Ù†Ø§ Ù…Ù‚ØµÙˆØ¯Ø©. ÙØ´Ù„ Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø­Ù‚ÙŠÙ‚ÙŠ Ø¨ÙŠØ±Ø¬Ø¹ ÙƒÙ€ result Ø¹Ø§Ø¯ÙŠ
+    // (AuthError â†’ success:false) ÙØ§Ù„ÙƒÙ„ÙŠÙ†Øª Ù…Ø´ Ù‡ÙŠØ´ÙˆÙÙ‡ ÙƒÙ€ exception Ø£Ø¨Ø¯Ù‹Ø§.
+    if (isNextRedirectError(error)) {
+      throw error; // Ù…Ù„Ø§Ø­Ø© Ù†Ø§Ø¬Ø­Ø© Ø¬Ø§Ø±ÙŠØ© â€” Ù„Ø§ ØªÙ„Ù…Ù‡
+    }
+    if (error instanceof AuthError) {
+      switch (error.type) {
+        case "CredentialsSignin":
+          return { success: false, error: "Incorrect email or password. Please try again." };
+        case "CallbackRouteError": {
+          const cause = error.cause as { err?: Error };
+          return {
+            success: false,
+            error: cause?.err?.message || "Authentication failed. Please try again.",
+          };
+        }
+        default:
+          return { success: false, error: "Something went wrong. Please try again." };
+      }
+    }
+    throw error;
+  }
+}
+
+// â”€â”€â”€ Signup Action â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function signupAction(values: SignupInput): Promise<ActionResult> {
+  const validated = signupSchema.safeParse(values);
+  if (!validated.success) {
+    return { success: false, error: validated.error.issues[0]?.message ?? "Invalid input" };
+  }
+
+  const { name, email, password, clinicName, signupCode } = validated.data;
+
+  if (!signupCode || signupCode.trim() === "") {
+    return { success: false, error: "Activation code is required to create an account." };
+  }
+
+  const existingUser = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true },
+  });
+
+  if (existingUser) {
+    return { success: false, error: "An account with this email already exists." };
+  }
+
+  const existingClinic = await prisma.clinic.findFirst({
+    where: { name: { equals: clinicName, mode: "insensitive" } },
+    select: { id: true },
+  });
+  if (existingClinic) {
+    return { success: false, error: "A clinic with this name already exists." };
+  }
+
+  const hashedPassword = await hashPassword(password);
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const codeRecord = await tx.activationCode.findFirst({
+        where: { code: signupCode.trim() },
+        include: { plan: true },
+      });
+
+      if (!codeRecord) {
+        throw new Error("INVALID_CODE");
+      }
+
+      if (codeRecord.status !== "AVAILABLE") {
+        if (codeRecord.status === "USED") {
+          throw new Error("CODE_ALREADY_USED");
+        }
+        if (codeRecord.status === "EXPIRED") {
+          throw new Error("CODE_EXPIRED");
+        }
+        if (codeRecord.status === "REVOKED") {
+          throw new Error("CODE_REVOKED");
+        }
+        throw new Error("INVALID_CODE");
+      }
+
+      if (codeRecord.expiresAt && new Date() > codeRecord.expiresAt) {
+        await tx.activationCode.update({
+          where: { id: codeRecord.id },
+          data: { status: "EXPIRED" },
+        });
+        throw new Error("CODE_EXPIRED");
+      }
+
+      if (!codeRecord.planId) {
+        throw new Error("CODE_NO_PLAN");
+      }
+
+      const newUserId = randomUUID();
+      const newClinicId = randomUUID();
+      const newBranchId = randomUUID();
+
+      const clinic = await tx.clinic.create({
+        data: {
+          id: newClinicId,
+          name: clinicName,
+          slug: `clinic-${newClinicId.substring(0, 8)}`,
+        },
+      });
+      const normalizedEmail = email.toLowerCase().trim();
+      const user = await tx.user.create({
+        data: {
+          id: newUserId,
+          name,
+          email: normalizedEmail,
+          password: hashedPassword,
+          role: "ADMIN",
+          clinicId: clinic.id,
+        },
+      });
+
+      await tx.clinic.update({
+        where: { id: clinic.id },
+        data: { ownerId: user.id },
+      });
+
+      await tx.clinicSettings.create({
+        data: { clinicId: clinic.id, clinicName },
+      });
+
+      await tx.branch.create({
+        data: {
+          id: newBranchId,
+          clinicId: clinic.id,
+          name: "Main Branch",
+          code: "MAIN",
+        },
+      });
+
+      const isTrial = codeRecord.type === "SIGNUP";
+      const status = isTrial ? "TRIAL" : "ACTIVE";
+      const startDate = new Date();
+      const durationDays = isTrial ? DEFAULT_TRIAL_DAYS : codeRecord.durationDays;
+      const endDate = new Date(startDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
+
+      await tx.subscription.create({
+        data: {
+          clinicId: clinic.id,
+          planId: codeRecord.planId,
+          status: status,
+          startDate: startDate,
+          trialEndsAt: isTrial ? endDate : null,
+          currentPeriodEnd: endDate,
+          endDate: endDate,
+        },
+      });
+
+      await tx.activationCode.update({
+        where: { id: codeRecord.id },
+        data: {
+          status: "USED",
+          isUsed: true,
+          usedByClinicId: clinic.id,
+          usedByUserId: user.id,
+          usedByEmail: email,
+          usedAt: new Date(),
+        },
+      });
+
+      const { notifyNewClinicRegistered } = await import("@/lib/notifications/super-admin-notifier")
+      await notifyNewClinicRegistered(clinic.id, clinicName, name);
+    });
+  } catch (error: any) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return { success: false, error: "An account with this email already exists." };
+    }
+
+    const errorMap: Record<string, string> = {
+      INVALID_CODE: "Invalid activation code.",
+      CODE_ALREADY_USED: "This activation code has already been used.",
+      CODE_EXPIRED: "This activation code has expired.",
+      CODE_REVOKED: "This activation code has been revoked.",
+      CODE_NO_PLAN: "This code is not linked to a plan. Contact admin.",
+    };
+
+    const message = errorMap[error.message];
+    if (message) {
+      return { success: false, error: message };
+    }
+
+    console.error("Signup Error:", error);
+    return { success: false, error: "Failed to create account. Please try again." };
+  }
+
+  try {
+    await signIn("credentials", { email, password, redirectTo: "/dashboard" });
+    return { success: true };
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return { success: true };
+    }
+    throw error;
+  }
+}
+
+// â”€â”€â”€ Redeem Subscription Code Action â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function redeemSubscriptionCode(clinicId: string, code: string): Promise<ActionResult> {
+  try {
+    const codeRecord = await prisma.$transaction(async (tx) => {
+      const record = await tx.activationCode.findFirst({
+        where: { code: code.trim() },
+        include: { plan: true },
+      });
+
+      if (!record) throw new Error("INVALID_CODE");
+      if (record.status !== "AVAILABLE") throw new Error("CODE_ALREADY_USED");
+      if (record.type === "SIGNUP") throw new Error("CODE_IS_SIGNUP");
+
+      if (record.expiresAt && new Date() > record.expiresAt) {
+        await tx.activationCode.update({
+          where: { id: record.id },
+          data: { status: "EXPIRED" },
+        });
+        throw new Error("CODE_EXPIRED");
+      }
+
+      if (!record.planId) throw new Error("CODE_NO_PLAN");
+
+      const subscription = await prisma.subscription.findUnique({
+        where: { clinicId },
+      });
+
+      if (!subscription) throw new Error("NO_SUBSCRIPTION");
+
+      const now = new Date();
+      const startDate =
+        subscription.currentPeriodEnd && subscription.currentPeriodEnd > now
+          ? subscription.currentPeriodEnd
+          : now;
+      const newEndDate = new Date(startDate);
+      newEndDate.setDate(newEndDate.getDate() + record.durationDays);
+
+      const newPlanId = record.planId;
+
+      await tx.subscription.update({
+        where: { clinicId },
+        data: {
+          status: "ACTIVE",
+          planId: newPlanId,
+          currentPeriodEnd: newEndDate,
+          endDate: newEndDate,
+          trialEndsAt: null,
+        },
+      });
+
+      await tx.activationCode.update({
+        where: { id: record.id },
+        data: {
+          status: "USED",
+          isUsed: true,
+          usedByClinicId: clinicId,
+          usedAt: now,
+        },
+      });
+
+      return record;
+    });
+
+    return { success: true, message: "Subscription activated successfully!" };
+  } catch (error: any) {
+    const errorMap: Record<string, string> = {
+      INVALID_CODE: "Invalid activation code.",
+      CODE_ALREADY_USED: "This code has already been used.",
+      CODE_IS_SIGNUP: "This is a signup code. Please use a subscription code to extend your plan.",
+      CODE_EXPIRED: "This activation code has expired.",
+      CODE_NO_PLAN: "This code is not linked to a plan.",
+      NO_SUBSCRIPTION: "No subscription found for your clinic.",
+    };
+
+    const message = errorMap[error.message];
+    if (message) return { success: false, error: message };
+
+    console.error("Redeem error:", error);
+    return { success: false, error: "Failed to redeem code." };
+  }
+}
+
+// â”€â”€â”€ Logout Action â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function logoutAction(): Promise<ActionResult> {
+  try {
+    await signOut({ redirectTo: "/login" });
+    return { success: true };
+  } catch (error) {
+    throw error;
+  }
+}
+
+================================================================================================
+FILE: src\lib\auth.ts
+================================================================================================
+import NextAuth from "next-auth";
+import Credentials from "next-auth/providers/credentials";
+import { prisma } from "@/lib/db";
+import { comparePassword } from "@/lib/password";
+import { SubscriptionStatus } from "@prisma/client";
+import { checkAndExpireTrials } from "./services/trial-system";
+
+export const { handlers, signIn, signOut, auth } = NextAuth({
+  secret: process.env.AUTH_SECRET,
+  // âœ… ØªÙ… Ø¥Ø¶Ø§ÙØ© Ù‡Ø°Ø§ Ø§Ù„Ø³Ø·Ø± Ù„Ø­Ù„ Ù…Ø´ÙƒÙ„Ø© UnknownAction ÙÙŠ Next.js 16
+  trustHost: true, 
+  
+  pages: {
+    signIn: "/login",
+  },
+  session: {
+    strategy: "jwt",
+  },
+  providers: [
+    Credentials({
+      name: "credentials",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        password: { label: "Password", type: "password" },
+      },
+      async authorize(credentials) {
+        if (!credentials?.email || !credentials?.password) {
+          throw new Error("Email and password are required.");
+        }
+
+        const email = credentials.email as string;
+        const password = credentials.password as string;
+
+        const user = await prisma.user.findFirst({
+          where: { email: { equals: email, mode: "insensitive" } },
+        });
+
+        if (!user || !user.password) {
+          throw new Error("Incorrect email or password.");
+        }
+
+        const isValidPassword = await comparePassword(password, user.password);
+
+        if (!isValidPassword) {
+          throw new Error("Incorrect email or password.");
+        }
+
+        if (user.status === "SUSPENDED") {
+          throw new Error("This account has been suspended. Please contact support.");
+        }
+
+        if (user.status === "INACTIVE") {
+          throw new Error("This account is not active yet.");
+        }
+
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          clinicId: user.clinicId,
+        };
+      }
+    }),
+  ],
+  callbacks: {
+    async jwt({ token, user, trigger }) {
+      if (user) {
+        token.id = user.id!;
+        token.role = user.role;
+        token.clinicId = user.clinicId;
+        
+        if (user.clinicId) {
+          await checkAndExpireTrials(user.clinicId);
+          const subscription = await prisma.subscription.findUnique({
+            where: { clinicId: user.clinicId },
+          });
+          if (subscription) {
+            token.subscriptionStatus = subscription.status;
+            token.planId = subscription.planId;
+            token.trialEndsAt = subscription.trialEndsAt;
+            token.currentPeriodEnd = subscription.currentPeriodEnd;
+          } else {
+            token.subscriptionStatus = "EXPIRED";
+            token.planId = null;
+            token.trialEndsAt = null;
+            token.currentPeriodEnd = null;
+          }
+        } else {
+          token.subscriptionStatus = "SUPER_ADMIN";
+          token.planId = null;
+          token.trialEndsAt = null;
+          token.currentPeriodEnd = null;
+        }
+      }
+
+      if (trigger === "update") {
+        if (token.clinicId) {
+          await checkAndExpireTrials(token.clinicId as string);
+          const subscription = await prisma.subscription.findUnique({
+            where: { clinicId: token.clinicId as string },
+          });
+          if (subscription) {
+            token.subscriptionStatus = subscription.status;
+            token.planId = subscription.planId;
+            token.trialEndsAt = subscription.trialEndsAt;
+            token.currentPeriodEnd = subscription.currentPeriodEnd;
+          }
+        }
+      }
+
+      return token;
+    },
+
+    async session({ session, token }) {
+      if (session.user) {
+        session.user.id = token.id as string;
+        session.user.role = token.role as string;
+        session.user.clinicId = token.clinicId as string;
+        session.user.subscriptionStatus = token.subscriptionStatus as SubscriptionStatus | "SUPER_ADMIN" | "EXPIRED" | null;
+        session.user.planId = token.planId as string | null;
+        session.user.trialEndsAt = token.trialEndsAt as Date | null;
+        session.user.currentPeriodEnd = token.currentPeriodEnd as Date | null;
+      }
+      return session;
+    },
+  },
+});
+
+================================================================================================
+FILE: src\lib\password.ts
+================================================================================================
+// src/lib/password.ts
+import bcrypt from "bcryptjs";
+
+const SALT_ROUNDS = 12;
+
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, SALT_ROUNDS);
+}
+
+export async function comparePassword(
+  password: string,
+  hashedPassword: string
+): Promise<boolean> {
+  return bcrypt.compare(password, hashedPassword);
+}
+
+================================================================================================
+FILE: src\lib\validations\auth.ts
+================================================================================================
+import { z } from "zod";
+
+export const loginSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email({ message: "Invalid email address" }),
+  password: z.string().min(1, { message: "Password is required" }),
+});
+
+export const signupSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, { message: "Name must be at least 2 characters" })
+      .max(100, { message: "Name must be at most 100 characters" }),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email({ message: "Invalid email address" }),
+    password: z
+      .string()
+      .min(8, { message: "Password must be at least 8 characters" })
+      .max(128, { message: "Password must be at most 128 characters" }),
+    clinicName: z
+      .string()
+      .trim()
+      .min(2, { message: "Clinic name must be at least 2 characters" })
+      .max(200, { message: "Clinic name must be at most 200 characters" }),
+    // FIX: Added .trim() to prevent copy-paste errors from emails/PDFs
+    signupCode: z.string().trim().min(1, "Activation code is required"),
+  })
+  .strict();
+
+export type LoginInput = z.infer<typeof loginSchema>;
+export type SignupInput = z.infer<typeof signupSchema>;
+
+================================================================================================
+FILE: src\types\next-auth.d.ts
+================================================================================================
+import { SubscriptionStatus } from "@prisma/client";
+import { DefaultUser } from "next-auth";
+
+declare module "next-auth" {
+  interface Session {
+    user: {
+      id: string;
+      name?: string | null;
+      email?: string | null;
+      image?: string | null;
+      role: string;
+      clinicId: string;
+      subscriptionStatus: SubscriptionStatus | "SUPER_ADMIN" | "EXPIRED" | null;
+      planId: string | null;
+      trialEndsAt: Date | null;
+      currentPeriodEnd: Date | null;
+    };
+  }
+
+  interface User extends DefaultUser {
+    role: string;
+    clinicId: string;
+  }
+}
+
+declare module "@auth/core/jwt" {
+  interface JWT {
+    id: string;
+    role: string;
+    clinicId: string;
+    subscriptionStatus: SubscriptionStatus | "SUPER_ADMIN" | "EXPIRED" | null;
+    planId: string | null;
+    trialEndsAt: Date | null;
+    currentPeriodEnd: Date | null;
+  }
+}
