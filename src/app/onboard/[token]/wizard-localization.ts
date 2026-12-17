@@ -152,6 +152,9 @@ const STRINGS = {
   f_otherPrefs: { ar: "أي تفضيلات أخرى", en: "Other preferences" },
 
   // Review
+  almostDone: { ar: "جاهز للإرسال — راجع كل حاجة مظبوطة", en: "Almost there — give everything a final look" },
+  sectionsFilled: { ar: "أقسام مكتملة", en: "sections filled" },
+  sectionsEmpty: { ar: "أقسام لسه فاضية", en: "sections left empty" },
   reviewTitle: { ar: "راجع إجاباتك", en: "Review your answers" },
   editSection: { ar: "تعديل", en: "Edit" },
   emptySection: { ar: "فارغ", en: "Empty" },
@@ -167,32 +170,34 @@ const STRINGS = {
     ar: "كل حاجة اختيارية. مشاركة اللي تحب بس، وتقدر تحفظ التقدم وترجع في أي وقت من نفس الرابط",
     en: "Everything is optional. Share only what you want — save and resume anytime from the same link",
   },
-  almostDone: { ar: "جاهز للإرسال — راجع كل حاجة مظبوطة", en: "Almost there — give everything a final look" },
-  sectionsFilled: { ar: "أقسام مكتملة", en: "sections filled" },
-  sectionsEmpty: { ar: "أقسام لسه فاضية", en: "sections left empty" },
-  // Success
-  done: { ar: "تم الاستلام!", en: "Submitted!" },
+
+  // Success — professional, calm copy. Confirms RECEIPT + review only:
+  // it never claims the clinic was created, provisioned or activated.
+  done: { ar: "تم استلام بيانات عيادتك بنجاح", en: "Your clinic information was received successfully" },
   doneFull: {
-    ar: "استلمنا استبيانك كامل. فريق Nexora هيراجعه ويتواصل معاك لترتيب حسابك",
-    en: "We received your complete questionnaire. The Nexora team will review it and contact you to set up your account",
+    ar: "شكرًا لثقتك في Nexora. تم استلام إجاباتك بنجاح، وسيقوم فريقنا بمراجعة بيانات العيادة والتواصل معك إذا احتجنا إلى أي معلومات إضافية.",
+    en: "Thank you for your trust in Nexora. Your answers were received, and our team will review your clinic information and contact you if any additional details are needed.",
   },
   donePartial: {
-    ar: "استلمنا استبيانك (بعض الأقسام فاضية). تقدر تكملها لاحقاً لو الفريق طلب — أو نكمل معاك كل حاجة أثناء المراجعة",
-    en: "We received your questionnaire (some sections were left empty). The team may ask you to complete them later — everything is handled during review",
+    ar: "شكرًا لثقتك في Nexora. تم استلام إجاباتك بنجاح (مع بعض الأقسام الفارغة)، وسيقوم فريقنا بمراجعة بيانات العيادة والتواصل معك إذا احتجنا إلى أي معلومات إضافية أو استكمال بعض البيانات.",
+    en: "Thank you for your trust in Nexora. Your answers were received (some sections were left empty), and our team will review your clinic information and contact you if any additional details are needed.",
   },
   refLabel: { ar: "رقم الطلب", en: "Reference" },
-  whatsNext: { ar: "الخطوات الجاية", en: "What happens next" },
-  next1: { ar: "فريق Nexora يراجع إجاباتك", en: "The Nexora team reviews your answers" },
+  whatsNext: { ar: "ماذا يحدث بعد ذلك؟", en: "What happens next" },
+  next1: {
+    ar: "يقوم فريق Nexora بمراجعة إجاباتك بعناية",
+    en: "The Nexora team carefully reviews your answers",
+  },
   next2: {
-    ar: "بنرتب معاك حساب العيادة والاشتراك",
-    en: "Together we set up your clinic account and subscription",
+    ar: "سنتواصل معك لترتيب حساب العيادة والاشتراك",
+    en: "We contact you to arrange your clinic account and subscription",
   },
   next3: {
-    ar: "بنسلمك بيانات الدخول (إيميل وباسورد) بنفسك — بدون أي رسائل إيميل",
-    en: "You receive your login credentials directly from the team — never by email",
+    ar: "تستلم بيانات الدخول (البريد وكلمة المرور) من الفريق مباشرة",
+    en: "You receive your login credentials directly from the team",
   },
   closeNote: {
-    ar: "تقدر تقفل الصفحة دلوقتي — تقدر ترجع لنفس الرابط في أي وقت لتشوف حالة طلبك",
+    ar: "يمكنك إغلاق هذه الصفحة الآن — ويمكنك العودة إلى نفس الرابط في أي وقت للاطلاع على حالة طلبك",
     en: "You can close this page now — revisit the same link anytime to check your request status",
   },
 

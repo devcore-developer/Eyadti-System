@@ -37,12 +37,9 @@ import type { ActionResult } from "@/types"
 import { provisionClinicAccountSchema } from "@/lib/validations/onboarding"
 import { notifySuperAdmin } from "@/lib/notifications/super-admin-notifier"
 
-const AUDIT_SYSTEM_CLINIC = "SYSTEM"
 const DEFAULT_TRIAL_DAYS = 7
 const DEFAULT_PLAN_DAYS = 30
 
-// Generic: TS infers T from each caller's declared return type, so the
-// failure branch is assignable to ActionResult<ProvisionedAccountInfo> too.
 function handleAuthError<T = void>(error: unknown): ActionResult<T> {
   if (error instanceof AuthenticationError) return { success: false, error: error.message }
   if (error instanceof AuthorizationError) return { success: false, error: error.message }
@@ -151,7 +148,7 @@ export async function provisionClinicAccount(
         return {
           success: false,
           error:
-            "This onboarding request is already linked to a provisioned clinic. Aborting to prevent duplicate accounts.",
+            "This onboarding request is already linked to a created clinic. Aborting to prevent duplicate accounts.",
         }
       }
       onboardingRequest = request
@@ -296,8 +293,8 @@ export async function provisionClinicAccount(
     // 9. Platform notification (in-app only — no email anywhere in this flow)
     await notifySuperAdmin(
       "CLINIC_PROVISIONED",
-      "New Clinic Provisioned",
-      `${clinicName} was manually provisioned for Dr. ${doctorName}. Credentials were delivered by the Super Admin.`,
+      "New Clinic Set Up",
+      `${clinicName} was manually set up for Dr. ${doctorName}. Credentials were delivered by the Super Admin.`,
       result.clinic.id,
       `/super-admin/clinics/${result.clinic.id}`
     )

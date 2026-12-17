@@ -47,7 +47,9 @@ function StateScreen({
     <div className="min-h-screen flex items-center justify-center px-4" style={{ background: "linear-gradient(180deg, #F7FBFF 0%, #EEF6FF 100%)" }}>
       <div className="max-w-md w-full text-center space-y-5">
         <div className="flex items-center justify-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#5BC0BE] to-[#6B9CFF] flex items-center justify-center text-white font-extrabold">N</div>
+          {/* The real Nexora logo — same asset used across the product */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/dashboard-logo.png" alt="Nexora" className="w-9 h-9 rounded-xl object-contain" />
           <span className="text-sm font-extrabold text-slate-800">Nexora</span>
         </div>
         <div

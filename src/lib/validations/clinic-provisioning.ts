@@ -7,6 +7,15 @@ import { z } from "zod"
 // The password rule mirrors signupSchema (min 8 / max 128) from
 // src/lib/validations/auth.ts — no new password policy is introduced.
 // All checks still run server-side before any database write.
+//
+// ✨ MODIFIED (Smart Clinic Setup): additive, fully backward-compatible
+// extensions so the wizard can consume the doctor's onboarding submission:
+//   - clinic.website / locationUrl / taxNumber → ClinicSettings columns
+//   - admin.specialty / degree                → User columns on the owner
+//   - settings.enableOnlineBooking (optional) → ClinicSettings column
+//   - onboardingRequestId / importServices    → smart setup linkage
+// Everything optional or defaulted — plain "Create Clinic" payloads are
+// unchanged and keep working exactly as before.
 // ═══════════════════════════════════════════════════════════════
 
 // نفس أنماط التليفون المستخدمة في المشروع (اختياري لكن لو موجود يكون سليم)
@@ -42,6 +51,10 @@ export const clinicInfoSchema = z.object({
   address: z.string().max(300).optional().or(z.literal("")),
   // ييجي من /api/upload (Cloudinary secure URL) — بنمتأكد إنه URL صالح
   logoUrl: z.string().url("Invalid logo URL").optional().or(z.literal("")),
+  // ✨ Smart Setup: تفاصيل إضافية من استبيان الـ onboarding → ClinicSettings
+  website: z.string().url("Invalid website URL").optional().or(z.literal("")),
+  locationUrl: z.string().url("Invalid map location URL").optional().or(z.literal("")),
+  taxNumber: z.string().max(100).optional().or(z.literal("")),
 })
 
 export const clinicAdminSchema = z.object({
@@ -50,6 +63,10 @@ export const clinicAdminSchema = z.object({
   phone: phoneSchema,
   // ✨ TASK 1: السوبر أدمن بيحدد الباسورد المبدئي بنفسه — الحساب يقدر يسجل دخول فورًا
   password: passwordSchema,
+  // ✨ Smart Setup: التخصص والدرجة العلمية بتاعتي الدكتور صاحب العيادة (اختياري —
+  // بيتملوا تلقائيًا من ملف الطبيب في استبيان الـ onboarding)
+  specialty: z.string().max(120).optional().or(z.literal("")),
+  degree: z.string().max(120).optional().or(z.literal("")),
 })
 
 export const doctorInputSchema = z.object({
@@ -91,6 +108,9 @@ export const clinicSettingsInputSchema = z.object({
   defaultAppointmentDuration: z.coerce.number().int().min(5).max(240).default(30),
   paymentWorkflow: z.enum(paymentWorkflowValues).default("PAY_AFTER_VISIT"),
   enableNotifications: z.boolean().default(true),
+  // ✨ Smart Setup: تفضيل الحجز الإلكتروني من الاستبيان (اختياري — افتراضي false
+  // زي ما هو؛ تفعيل الميزة نفسها بيفضل محكوم بالخطة/الـ Feature Management)
+  enableOnlineBooking: z.boolean().optional(),
 })
 
 export const workingHourInputSchema = z.object({
@@ -118,6 +138,14 @@ export const clinicProvisioningSchema = z.object({
   // مفيش ميزات core هنا (بتترفض على السيرفر)، ولو مش مبعوت خالص العيادة بتشتغل
   // بافتراضي الخطة بالكامل بدون أي override.
   features: z.record(z.string(), z.boolean()).optional(),
+  // ✨ Smart Clinic Setup: ربط الإنشاء بطلب onboarding محدد. لما يتبعت:
+  //    - السيرفر بيرجع لطلب الـ onboarding من الداتابيز نفسه (مش بيثق في الـ client)
+  //    - بيرفض أي طلب اتربط بعيادة قبل كده (حماية من التكرار)
+  //    - بيربط العيادة والحساب بالطلب جوّه الـ transaction (status → ACTIVATED)
+  onboardingRequestId: z.string().trim().optional().or(z.literal("")),
+  // ✨ Smart Clinic Setup: استيراد الخدمات والأسعار من الاستبيان إلى
+  //    ClinicVisitType + ClinicService (فقط العناصر اللي ليها سعر رقمي)
+  importServices: z.boolean().default(false),
 })
 
 export type ClinicProvisioningInput = z.infer<typeof clinicProvisioningSchema>

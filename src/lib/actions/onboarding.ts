@@ -21,7 +21,10 @@ import type { ActionResult } from "@/types"
 import {
   createOnboardingRequestSchema,
   updateOnboardingReviewSchema,
+  onboardingDraftSchema,
+  type OnboardingDraft,
 } from "@/lib/validations/onboarding"
+import { buildImportPreview, type OnboardingImportPreview } from "@/lib/onboarding/import-mapper"
 import {
   generateOnboardingToken,
   hashOnboardingToken,
@@ -436,6 +439,66 @@ export async function updateOnboardingReview(input: unknown): Promise<ActionResu
     revalidatePath("/super-admin/onboarding")
     revalidatePath(`/super-admin/onboarding/${requestId}`)
     return { success: true, message: `Status updated to ${newStatus}.` }
+  } catch (error) {
+    return handleAuthError(error)
+  }
+}
+
+// ─── SMART CLINIC SETUP — import data loader ──────────────────────
+// Loads one submitted onboarding request and maps it (via the shared,
+// never-invents-values mapper) to the exact shape the Create Clinic wizard
+// consumes. This is a READ-ONLY action: it creates nothing and changes no
+// status. The actual mapping is re-derived server-side inside
+// createClinicComplete, so what the Super Admin sees here is exactly what
+// gets applied at creation time.
+
+export type OnboardingImportPayload = {
+  request: {
+    id: string
+    doctorName: string
+    status: string
+    submittedAt: string | null
+    completionPercent: number
+    missingSections: string[]
+  }
+  preview: OnboardingImportPreview
+}
+
+export async function getOnboardingImportData(requestId: string): Promise<ActionResult<OnboardingImportPayload>> {
+  try {
+    await requireRole("SUPER_ADMIN")
+
+    const request = await prisma.doctorOnboardingRequest.findUnique({
+      where: { id: requestId },
+    })
+    if (!request) return { success: false, error: "Onboarding request not found." }
+    if (!request.submittedAt) {
+      return { success: false, error: "The doctor has not submitted this form yet — nothing to import." }
+    }
+    if (request.provisionedClinicId) {
+      return { success: false, error: "This onboarding request is already linked to a created clinic." }
+    }
+
+    const draftParsed = onboardingDraftSchema.safeParse(request.draftData)
+    const preview = buildImportPreview(
+      draftParsed.success ? (draftParsed.data as OnboardingDraft) : null,
+      request.doctorName
+    )
+
+    return {
+      success: true,
+      data: {
+        request: {
+          id: request.id,
+          doctorName: request.doctorName,
+          status: request.status,
+          submittedAt: request.submittedAt.toISOString(),
+          completionPercent: request.completionPercent,
+          missingSections: request.missingSections,
+        },
+        preview,
+      },
+    }
   } catch (error) {
     return handleAuthError(error)
   }

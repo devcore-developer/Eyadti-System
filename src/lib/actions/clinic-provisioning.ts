@@ -13,6 +13,9 @@ import {
 } from "@/lib/validations/clinic-provisioning"
 import { hashPassword } from "@/lib/password" // ✨ TASK 1: نفس آلية الـ hashing الموجودة (bcryptjs, 12 rounds)
 import { FEATURES, getFeature } from "@/lib/features/catalog" // ✨ TASK 2 (Part 4)
+// ✨ SMART CLINIC SETUP: الخريطة الموحدة من استبيان الـ onboarding إلى نماذج النظام
+import { buildImportPreview, type ImportedServiceItem } from "@/lib/onboarding/import-mapper"
+import { onboardingDraftSchema, type OnboardingDraft } from "@/lib/validations/onboarding"
 
 // ═══════════════════════════════════════════════════════════════
 // ✨ MODIFIED (Manual Account Credentials fix — TASK 1 + TASK 2):
@@ -194,11 +197,18 @@ type ProvisionedAccount = {
 }
 
 // ✨ TASK 2: counts محسوبة من نتائج الإنشاء الفعلية — مش من state ولا hardcoded.
+// ✨ SMART SETUP: لما الإنشاء يتربط بطلب onboarding، الرد بيرجع ملخص الاستيراد.
 export type CreateClinicResult = {
   clinicId: string
   clinicName: string
   accounts: ProvisionedAccount[]
   counts: { admins: number; doctors: number; receptionists: number }
+  onboarding: null | {
+    requestId: string
+    doctorName: string
+    servicesImported: number
+    visitTypesImported: number
+  }
 }
 
 export async function createClinicComplete(payload: unknown): Promise<ActionResult<CreateClinicResult>> {
@@ -214,6 +224,50 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
       }
     }
     const input: ClinicProvisioningInput = parsed.data
+
+    // ── ✨ SMART CLINIC SETUP: ربط طلب الـ onboarding والاستيراد من مصدره ──
+    // الـ Super Admin مبيعدش يدخل نفس البيانات مرتين: بنرجع لطلب الـ onboarding
+    // من الداتابيز مباشرة (مش بناخد البيانات المستوردة من الـ client) وبنعيد
+    // اشتقاق الـ mapping عند الإنشاء من نفس الملف المشترك (import-mapper).
+    let onboardingRequestId: string | null = null
+    let onboardingDoctorName: string | null = null
+    let importedServices: ImportedServiceItem[] = []
+    if (input.onboardingRequestId) {
+      const request = await prisma.doctorOnboardingRequest.findUnique({
+        where: { id: input.onboardingRequestId },
+        select: {
+          id: true,
+          doctorName: true,
+          draftData: true,
+          submittedAt: true,
+          provisionedClinicId: true,
+        },
+      })
+      if (!request) {
+        return { success: false, error: "Linked onboarding request was not found." }
+      }
+      if (request.provisionedClinicId) {
+        return {
+          success: false,
+          error:
+            "This onboarding request is already linked to a created clinic. Nothing was created — aborting to prevent duplicates.",
+        }
+      }
+      if (!request.submittedAt) {
+        return { success: false, error: "The doctor has not submitted this onboarding form yet." }
+      }
+
+      const draftParsed = onboardingDraftSchema.safeParse(request.draftData)
+      const preview = buildImportPreview(
+        draftParsed.success ? (draftParsed.data as OnboardingDraft) : null,
+        request.doctorName
+      )
+      if (input.importServices) {
+        importedServices = preview.services.importable
+      }
+      onboardingRequestId = request.id
+      onboardingDoctorName = request.doctorName
+    }
 
     // ── فحوصات التفرد قبل الـ transaction ─────────────────────────
     // 1) البريد الإيميلي مطلوب يكوّن فريد على مستوى المنصة (email @unique
@@ -289,6 +343,9 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
     const receptionistPasswordHashes = await Promise.all(input.receptionists.map((r) => hashPassword(r.password)))
 
     const provisioned: ProvisionedAccount[] = []
+    // ✨ SMART SETUP: نتائج استيراد الخدمات الفعلية (بتتعبى جوّه الـ transaction)
+    let servicesImported = 0
+    let visitTypesImported = 0
 
     // ── الـ transaction الواحدة: مفيش orphan records لو فشل أي جزء ──
     const clinic = await prisma.$transaction(async (tx) => {
@@ -314,6 +371,9 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
           status: "ACTIVE",
           allBranchAccess: true,
           password: adminPasswordHash,
+          // ✨ Smart Setup: التخصص/الدرجة العلمية من ملف الطبيب في الاستبيان
+          specialty: input.admin.specialty?.trim() || null,
+          degree: input.admin.degree?.trim() || null,
         },
       })
       provisioned.push({
@@ -337,13 +397,18 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
           address: input.clinic.address?.trim() || null,
           phone: input.clinic.phone?.trim() || null,
           email: input.clinic.email?.trim() || null,
-          website: null,
+          // ✨ Smart Setup: تفاصيل العيادة الإضافية من الاستبيان → أعمدة ClinicSettings الحقيقية
+          website: input.clinic.website?.trim() || null,
+          locationUrl: input.clinic.locationUrl?.trim() || null,
+          taxNumber: input.clinic.taxNumber?.trim() || null,
           currency: input.settings.currency,
           timezone: input.settings.timezone,
           defaultAppointmentDuration: input.settings.defaultAppointmentDuration,
           paymentWorkflow: input.settings.paymentWorkflow,
           enableNotifications: input.settings.enableNotifications,
-          enableOnlineBooking: false, // بتتفعّل لاحقًا من إعدادات العيادة حسب الخطة
+          // ✨ Smart Setup: تفضيل الحجز الإلكتروني الصريح من الدكتور — لو مجاوبش
+          // يفضل false زي ما هو؛ تفعيل الميزة نفسها بيفضل محكوم بالخطة/الـ overrides
+          enableOnlineBooking: input.settings.enableOnlineBooking ?? false,
         },
       })
 
@@ -388,6 +453,66 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
       }
 
       const assignToBranch = input.assignAllStaffToPrimaryBranch
+
+      // ── ✨ SMART SETUP: الخدمات والأسعار المستوردة من استبيان الـ onboarding ──
+      // نفس بنية الخدمات والأسعار الحالية (ClinicVisitType لسعر الكشف + ClinicService
+      // لكاتالوج الخدمات/الفواتير) — بدون أي نظام جديد. createMany + skipDuplicates
+      // ([clinicId, name] unique) مع إعادة المحاولة مفيش فيها تكرار سجلات.
+      if (onboardingRequestId && importedServices.length > 0) {
+        const visitTypes = await tx.clinicVisitType.createMany({
+          data: importedServices.map((s, i) => ({
+            clinicId: newClinic.id,
+            name: s.name,
+            defaultPrice: s.price,
+            sortOrder: i,
+          })),
+          skipDuplicates: true,
+        })
+        const services = await tx.clinicService.createMany({
+          data: importedServices.map((s, i) => ({
+            clinicId: newClinic.id,
+            name: s.name,
+            price: s.price,
+            category: s.category || null,
+            sortOrder: i,
+          })),
+          skipDuplicates: true,
+        })
+        visitTypesImported = visitTypes.count
+        servicesImported = services.count
+      }
+
+      // ── ✨ SMART SETUP: ربط طلب الـ onboarding جوّه نفس الـ transaction ──
+      // الحالة بتبقى ACTIVATED بعد نجاح الإنشاء الفعلي فقط (عكس أي ربط قبل
+      // الـ transaction). updateMany المشروط بـ provisionedClinicId: null
+      // بيمنع سباق الإرسال المزدوج: لو عملية تانية ربطت الطلب قبلنا count=0
+      // → نرمي خطأ → الـ transaction كلها rollback بالكامل.
+      if (onboardingRequestId) {
+        const linked = await tx.doctorOnboardingRequest.updateMany({
+          where: { id: onboardingRequestId, provisionedClinicId: null },
+          data: {
+            status: "ACTIVATED",
+            provisionedClinicId: newClinic.id,
+            provisionedUserId: admin.id,
+            activatedAt: startDate,
+          },
+        })
+        if (linked.count === 0) {
+          throw new Error("ONBOARDING_ALREADY_LINKED")
+        }
+        await tx.auditLog.create({
+          data: {
+            clinicId: newClinic.id,
+            userId: session.userId,
+            action: "ONBOARDING_REQUEST_ACTIVATED",
+            entityType: "ONBOARDING_REQUEST",
+            entityId: onboardingRequestId,
+            // مفيش أي بيانات حساسة هنا — IDs وأعداد فقط
+            newValues: { clinicId: newClinic.id, userId: admin.id, servicesImported, visitTypesImported },
+          },
+        })
+      }
+
 
       for (let i = 0; i < input.doctors.length; i++) {
         const doctor = input.doctors[i]
@@ -469,7 +594,17 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
       action: "CREATE",
       entityType: "CLINIC",
       entityId: clinic.id,
-      newValues: { name: clinic.name, slug: clinic.slug, plan: plan.name, billingCycle: input.billingCycle, trial: isTrial },
+      newValues: {
+        name: clinic.name,
+        slug: clinic.slug,
+        plan: plan.name,
+        billingCycle: input.billingCycle,
+        trial: isTrial,
+        // ✨ Smart Setup: تتبع الاستيراد في الـ audit — IDs وأعداد فقط
+        ...(onboardingRequestId
+          ? { onboardingRequestId, onboardingDoctorName, servicesImported, visitTypesImported }
+          : {}),
+      },
     })
 
     for (const account of provisioned) {
@@ -525,9 +660,26 @@ export async function createClinicComplete(payload: unknown): Promise<ActionResu
         clinicName: clinic.name,
         accounts: provisioned,
         counts,
+        // ✨ Smart Setup: ملخص الاستيراد — النتائج الفعلية من الـ transaction
+        onboarding: onboardingRequestId
+          ? {
+              requestId: onboardingRequestId,
+              doctorName: onboardingDoctorName || "",
+              servicesImported,
+              visitTypesImported,
+            }
+          : null,
       },
     }
   } catch (error) {
+    // ✨ Smart Setup: سباق الربط (إرسال مزدوج) — الـ transaction اترجعت بالكامل
+    if ((error as Error)?.message === "ONBOARDING_ALREADY_LINKED") {
+      return {
+        success: false,
+        error:
+          "This onboarding request was already linked to a clinic by another run. Nothing was created or duplicated.",
+      }
+    }
     const errCode = (error as { code?: string })?.code
     if (errCode === "P2002") {
       return { success: false, error: "A clinic or account with the same unique value already exists." }

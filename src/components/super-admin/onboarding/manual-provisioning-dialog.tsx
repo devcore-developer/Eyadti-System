@@ -113,7 +113,7 @@ function CopyField({ label, value, icon: Icon, mono = true }: { label: string; v
 }
 
 export function ManualProvisioningDialog({
-  triggerLabel = "Provision Account",
+  triggerLabel = "Setup Clinic",
   triggerClassName,
   triggerVariant = "outline",
   triggerSize = "default",
@@ -180,7 +180,7 @@ export function ManualProvisioningDialog({
         setResult(response.data)
         onProvisioned?.(response.data.clinicId)
       } else {
-        setError(response.error || "Provisioning failed.")
+        setError(response.error || "Clinic setup failed.")
         if (response.fieldErrors) setFieldErrors(response.fieldErrors)
       }
     } catch {
@@ -216,7 +216,7 @@ export function ManualProvisioningDialog({
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <KeyRound className="h-5 w-5 text-[#6B9CFF]" />
-                Manual Account Provisioning
+                Manual Clinic Setup
               </DialogTitle>
               <DialogDescription>
                 Create the clinic and the doctor account with credentials you set yourself.
@@ -439,7 +439,7 @@ export function ManualProvisioningDialog({
 
             <DialogFooter className="gap-2">
               <Button variant="ghost" onClick={resetForm} disabled={submitting}>
-                <RefreshCw className="h-4 w-4 mr-1.5" /> Provision another
+                <RefreshCw className="h-4 w-4 mr-1.5" /> Set up another
               </Button>
               <Button onClick={() => setOpen(false)}>Done</Button>
             </DialogFooter>

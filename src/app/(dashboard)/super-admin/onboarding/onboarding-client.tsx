@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import {
   Plus, Search, MoreHorizontal, Eye, Ban, RefreshCw, Clock, Trash2, KeyRound,
-  Copy, CheckCircle2, ExternalLink, AlertTriangle, Loader2, Link2,
+  Copy, CheckCircle2, ExternalLink, AlertTriangle, Loader2, Link2, Wand2,
 } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
@@ -38,7 +38,6 @@ import {
   deleteOnboardingRequest,
   type OnboardingRequestListItem,
 } from "@/lib/actions/onboarding"
-import { ManualProvisioningDialog } from "@/components/super-admin/onboarding/manual-provisioning-dialog"
 
 interface Stats {
   total: number; notStarted: number; inProgress: number
@@ -418,21 +417,11 @@ export function OnboardingClient({
                             <DropdownMenuItem className="cursor-pointer" onClick={() => router.push(`/super-admin/onboarding/${r.id}`)}>
                               <Eye className="mr-2 h-4 w-4" /> Review Answers
                             </DropdownMenuItem>
-                            {(r.status === "SUBMITTED" || r.status === "SUBMITTED_INCOMPLETE" || r.status === "APPROVED") && (
-                              <ManualProvisioningDialog
-                                triggerLabel="Provision Account"
-                                triggerVariant="ghost"
-                                triggerSize="sm"
-                                triggerClassName="w-full justify-start px-2 text-sm cursor-pointer"
-                                prefill={{
-                                  clinicName: r.doctorName ? `${r.doctorName.replace(/^Dr\.?\s*/i, "")} Clinic` : "",
-                                  doctorName: r.doctorName,
-                                  doctorEmail: r.contactEmail || "",
-                                  specialty: r.specialty || "",
-                                }}
-                                onboardingRequestId={r.id}
-                                onProvisioned={reload}
-                              />
+                            {/* ✨ Smart Setup: نفس بوابة التفاصيل — يفتح معالج إنشاء العيادة مملوءًا من الاستبيان */}
+                            {(r.status === "SUBMITTED" || r.status === "SUBMITTED_INCOMPLETE" || r.status === "UNDER_REVIEW" || r.status === "APPROVED") && (
+                              <DropdownMenuItem className="cursor-pointer" onClick={() => router.push(`/super-admin/clinics/new?onboarding=${r.id}`)}>
+                                <Wand2 className="mr-2 h-4 w-4" /> Setup Clinic
+                              </DropdownMenuItem>
                             )}
                             <DropdownMenuSeparator />
                             {!revoked && !expired && r.status !== "ACTIVATED" && (

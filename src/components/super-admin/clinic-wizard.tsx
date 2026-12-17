@@ -6,15 +6,23 @@
 // primitives والألوان، وبيبعت كل حاجة لسيرفر أكشن واحد (createClinicComplete)
 // اللي بيحط كل حاجة في transaction واحدة.
 //
-// ما تغيّر:
-// - ✨ TASK 1: كل خطوة حساب (المدير + الدكاترة + الريسبشن) فيها حقل Password
-//   مبدئي يدخله السوبر أدمن — الحسابات بتتأنش بباسورد hashed على السيرفر وتقدر
-//   تسجل دخول فورًا. مفيش أي رسالة "invitation sent" — النصوص اتعدلت كلها.
-// - ✨ TASK 2: بعد النجاح، شاشة النجاح بتترندر من **الرد الفعلي للسيرفر**
-//   (accounts + counts) — مش من state الفورم ولا أرقام hardcoded — مع أزرار
-//   Copy لكل إيميل وباسورد. البيانات دي بتظهر مرة واحدة فقط وعمرها ما بتتخزن
-//   في أي تخزين محلي (localStorage/sessionStorage).
-// - كل الحقول والخطوات السابقة زي ما هي بالظبط.
+// ✨ MODIFIED (Smart Clinic Setup):
+// - المعالج بيستقبل onboardingImport (من صفحة Setup Clinic عند طلب onboarding)
+//   ويملأ الخطوات تلقائيًا من استبيان الدكتور: بيانات العيادة + ملف الطبيب
+//   (حساب المدير) + اللوجو + مواعيد العمل + تفضيلات التشغيل + ترشيحات الفريق.
+// - كل قيمة مستوردة قابلة للتعديل قبل الإنشاء — المفقود بس هو اللي السوبر
+//   أدمن يكمله يدويًا. مفيش أي افتراضات عن قيم الدكتور ملهاش إجابة.
+// - بانر ملخص فوق المعالج بيبين أي أقسام مستوردة وأي أقسام فاضية، وخطوة
+//   المراجعة بتعرض الخدمات اللي هتتستورد + البيانات اللي النظام مش بيدعمها
+//   (بدون ما تتفقد) قبل التأكيد النهائي.
+// - تفضيلات الميزات (حجز إلكتروني / شاشة انتظار / إدارة دور) بتتحول لاختيار
+//   الميزات في خطوة 8 عبر planFlag بتاع كل ميزة في الكتالوج الموجود — لو
+//   الميزة مش موجودة في الكتالوج بتتتجاهل بهدوء (بدون تخمين مفاتيح).
+//
+// ما تغيّر (سابقًا):
+// - ✨ TASK 1: كل خطوة حساب فيها حقل Password مبدئي — بدون أي إيميلات دعوة.
+// - ✨ TASK 2: شاشة النجاح بتترندر من الرد الفعلي للسيرفر مع أزرار Copy.
+// - كل الحقول والخطوات الأصلية زي ما هي بالظبط.
 
 import { ChangeEvent, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
@@ -24,12 +32,14 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent } from "@/components/ui/card"
 import { showError } from "@/components/shared/feedback-toast"
 import { createClinicComplete, type CreateClinicResult } from "@/lib/actions/clinic-provisioning"
+import type { OnboardingImportPreview } from "@/lib/onboarding/import-mapper"
+import { IMPORT_SECTION_LABELS } from "@/lib/onboarding/import-mapper"
 import { cn } from "@/lib/utils"
 import {
   Building2, Check, ChevronLeft, ChevronRight, CreditCard, ImagePlus,
   Loader2, Lock, MapPin, Plus, Settings2, ShieldCheck, SlidersHorizontal,
-  Stethoscope, Trash2, UserPlus, Users, ClipboardCheck,
-  CheckCircle2, Copy, Eye, EyeOff, KeyRound,
+  Stethoscope, Trash2, UserPlus, Users, ClipboardCheck, ExternalLink,
+  CheckCircle2, Copy, Eye, EyeOff, KeyRound, Sparkles, UsersRound,
 } from "lucide-react"
 import { FEATURES, FEATURE_CATEGORIES, type FeatureCategory } from "@/lib/features/catalog"
 
@@ -94,6 +104,36 @@ function defaultFeatureSelection(): Record<string, boolean> {
   return out
 }
 
+// ✨ Smart Setup: نلاقي مفتاح الميزة من الكتالوج الموجود عبر planFlag بتاعها
+// (نفس عمود الخطة) — من غير أي تخمين لمفاتيح. الميزة غير موجودة → null.
+function featureKeyByPlanFlag(planFlag: string): string | null {
+  const f = NON_CORE_FEATURES.find((x) => x.planFlag === planFlag)
+  return f ? f.key : null
+}
+
+// ✨ Smart Setup: تفضيلات الدكتور الصريحة (tri-state) بتتحول لاختيار الميزات —
+// القيم غير المجابة (null) بتسيب الافتراضي زي ما هو بدون أي افتراض.
+function importAwareFeatureSelection(prefs: OnboardingImportPreview["preferences"]): Record<string, boolean> {
+  const selection = defaultFeatureSelection()
+  const apply = (planFlag: string, value: boolean | null) => {
+    if (value === null) return
+    const key = featureKeyByPlanFlag(planFlag)
+    if (key) selection[key] = value
+  }
+  apply("onlineBookingEnabled", prefs.enableOnlineBooking)
+  apply("waitingRoomDisplayEnabled", prefs.waitingRoomDisplay)
+  apply("queueManagementEnabled", prefs.queueManagement)
+  return selection
+}
+
+// ✨ Smart Setup: بيانات الاستيراد اللي بتوصل من صفحة Setup Clinic (سيرفر أكشن
+// read-only) — كل القيم قابلة للتعديل داخل المعالج قبل الإنشاء.
+export type ClinicWizardOnboardingImport = {
+  requestId: string
+  doctorName: string
+  preview: OnboardingImportPreview
+}
+
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const phoneRe = /^[+\d][\d\s\-()]{5,19}$/
 
@@ -119,7 +159,13 @@ const ROLE_BADGE: Record<string, string> = {
   RECEPTIONIST: "bg-[#6BCB77]/10 text-[#6BCB77] border-[#6BCB77]/30",
 }
 
-export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
+export function ClinicWizard({
+  plans,
+  onboardingImport = null,
+}: {
+  plans: PlanOption[]
+  onboardingImport?: ClinicWizardOnboardingImport | null
+}) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [step, setStep] = useState(1)
@@ -127,52 +173,97 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [logoUploading, setLogoUploading] = useState(false)
 
+  // ✨ Smart Setup: الاختصار للبيانات المستوردة (nullable — الوضع العادي بدون استبيان)
+  const preview = onboardingImport?.preview ?? null
+  const [importServices, setImportServices] = useState<boolean>(true)
+
   // ✨ TASK 2: نتيجة الإنشاء الفعلية من السيرفر — مصدر الحقيقة الوحيد لشاشة النجاح
   const [createdResult, setCreatedResult] = useState<CreateClinicResult | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({})
 
-  // ── Step 1: Clinic ──
-  const [name, setName] = useState("")
+  // ── Step 1: Clinic ── (✨ Smart Setup: مبدئيًا من استبيان الدكتور لو موجود)
+  const [name, setName] = useState(preview?.clinic.name ?? "")
   const [nameAr, setNameAr] = useState("")
   const [slug, setSlug] = useState("")
-  const [phone, setPhone] = useState("")
-  const [email, setEmail] = useState("")
-  const [address, setAddress] = useState("")
-  const [logoUrl, setLogoUrl] = useState("")
+  const [phone, setPhone] = useState(preview?.clinic.phone ?? "")
+  const [email, setEmail] = useState(preview?.clinic.email ?? "")
+  const [address, setAddress] = useState(preview?.clinic.address ?? "")
+  const [website, setWebsite] = useState(preview?.clinic.website ?? "")
+  const [locationUrl, setLocationUrl] = useState(preview?.clinic.locationUrl ?? "")
+  const [taxNumber, setTaxNumber] = useState(preview?.clinic.taxNumber ?? "")
+  const [logoUrl, setLogoUrl] = useState(preview?.branding.logoUrl ?? "")
 
   // ── Step 2: Plan ──
   const [planId, setPlanId] = useState("")
   const [billingCycle, setBillingCycle] = useState<"MONTHLY" | "YEARLY">("MONTHLY")
   const [startWithTrial, setStartWithTrial] = useState(false)
 
-  // ── Step 3: Admin ──
-  const [admin, setAdmin] = useState<PersonInput>(emptyPerson())
+  // ── Step 3: Admin ── (✨ Smart Setup: ملف الطبيب نفسه — الباسورد بيبدأ فاضي دايمًا)
+  const [admin, setAdmin] = useState<PersonInput>(
+    preview
+      ? {
+          fullName: preview.administrator.name,
+          email: preview.administrator.email,
+          phone: preview.administrator.phone,
+          password: "",
+          specialty: preview.administrator.specialty,
+          degree: preview.administrator.degree,
+        }
+      : emptyPerson()
+  )
 
   // ── Steps 4/5: Staff ──
   const [doctors, setDoctors] = useState<PersonInput[]>([])
   const [doctorDraft, setDoctorDraft] = useState<PersonInput>(emptyPerson())
   const [receptionists, setReceptionists] = useState<PersonInput[]>([])
-  const [receptionistDraft, setReceptionistDraft] = useState<PersonInput>(emptyPerson())
+  const [receptionistDraft, setReceptionistDraft] = useState<PersonInput>(() => {
+    // ✨ Smart Setup: ترشيح أول عضو فريق معرّف بالاسم — الإيميل والباسورد بيدخلهم
+    // السوبر أدمن (الأعضاء من غير بيانات إلزامية مش بيتأنش لهم حسابات أبدًا)
+    const first = preview?.staff.suggestions[0]
+    return first ? { ...emptyPerson(), fullName: first.fullName } : emptyPerson()
+  })
 
   // ── Step 6: Branch ──
   const [branchName, setBranchName] = useState("Main Branch")
   const [branchCode, setBranchCode] = useState("MAIN")
-  const [branchAddress, setBranchAddress] = useState("")
-  const [branchCity, setBranchCity] = useState("")
-  const [branchPhone, setBranchPhone] = useState("")
+  const [branchAddress, setBranchAddress] = useState(preview?.clinic.address ?? "")
+  const [branchCity, setBranchCity] = useState(preview?.clinic.city ?? "")
+  const [branchPhone, setBranchPhone] = useState(preview?.clinic.phone ?? "")
   const [assignAllStaff, setAssignAllStaff] = useState(true)
 
-  // ── Step 7: Settings ──
+  // ── Step 7: Settings ── (✨ Smart Setup: تفضيلات الدكتور — الفاضي بيفضل الافتراضي)
   const [currency, setCurrency] = useState("EGP")
   const [timezone, setTimezone] = useState("Africa/Cairo")
-  const [duration, setDuration] = useState("30")
-  const [paymentWorkflow, setPaymentWorkflow] = useState("PAY_AFTER_VISIT")
+  const [duration, setDuration] = useState(
+    preview?.preferences.defaultAppointmentDuration ? String(preview.preferences.defaultAppointmentDuration) : "30"
+  )
+  const [paymentWorkflow, setPaymentWorkflow] = useState<string>(
+    preview?.preferences.paymentWorkflow || "PAY_AFTER_VISIT"
+  )
   const [enableNotifications, setEnableNotifications] = useState(true)
-  const [workingHours, setWorkingHours] = useState<WorkingHour[]>(defaultWorkingHours())
+  const [enableOnlineBooking, setEnableOnlineBooking] = useState<boolean>(
+    preview?.preferences.enableOnlineBooking ?? false
+  )
+  const [workingHours, setWorkingHours] = useState<WorkingHour[]>(() => {
+    if (
+      preview?.workingHours.source === "ONBOARDING" &&
+      preview.workingHours.days.length === 7
+    ) {
+      return preview.workingHours.days.map((d) => ({
+        dayOfWeek: d.dayOfWeek,
+        startTime: d.startTime,
+        endTime: d.endTime,
+        isClosed: d.isClosed,
+      }))
+    }
+    return defaultWorkingHours()
+  })
 
-  // ── Step 8: Features (Task 2) ──
-  const [featureSelection, setFeatureSelection] = useState<Record<string, boolean>>(defaultFeatureSelection)
+  // ── Step 8: Features (Task 2) ── (✨ Smart Setup: مبدئيًا من تفضيلات الدكتور)
+  const [featureSelection, setFeatureSelection] = useState<Record<string, boolean>>(() =>
+    preview ? importAwareFeatureSelection(preview.preferences) : defaultFeatureSelection()
+  )
 
   const selectedPlan = plans.find((p) => p.id === planId)
 
@@ -209,6 +300,9 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
       if (email.trim() && !emailRe.test(email.trim())) { setErrorFor("clinic.email", "Invalid email"); ok = false } else setErrorFor("clinic.email")
       if (phone.trim() && !phoneRe.test(phone.trim())) { setErrorFor("clinic.phone", "Invalid phone"); ok = false } else setErrorFor("clinic.phone")
       if (slug.trim() && !/^[a-z0-9-]+$/.test(slug.trim())) { setErrorFor("clinic.slug", "Lowercase letters, numbers and dashes only"); ok = false } else setErrorFor("clinic.slug")
+      // ✨ Smart Setup: الحقول الإضافية من الاستبيان — لو متملة لازم تكون URLs سليمة
+      if (website.trim() && !/^https?:\/\/.+\..+/i.test(website.trim())) { setErrorFor("clinic.website", "Must be a valid URL (https://...)"); ok = false } else setErrorFor("clinic.website")
+      if (locationUrl.trim() && !/^https?:\/\/.+\..+/i.test(locationUrl.trim())) { setErrorFor("clinic.locationUrl", "Must be a valid URL (https://...)"); ok = false } else setErrorFor("clinic.locationUrl")
     }
     if (current === 2) {
       ok = true
@@ -291,12 +385,12 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
 
   function buildPayload() {
     return {
-      clinic: { name: name.trim(), nameAr: nameAr.trim(), slug: slug.trim(), phone: phone.trim(), email: email.trim(), address: address.trim(), logoUrl: logoUrl },
+      clinic: { name: name.trim(), nameAr: nameAr.trim(), slug: slug.trim(), phone: phone.trim(), email: email.trim(), address: address.trim(), logoUrl: logoUrl, website: website.trim(), locationUrl: locationUrl.trim(), taxNumber: taxNumber.trim() },
       planId,
       billingCycle,
       startWithTrial,
       // ✨ TASK 1: الباسورد بيتبعت لكل حساب (بيتـhash على السيرفر — عمره ما بيتخزن نصيًا)
-      admin: { fullName: admin.fullName.trim(), email: admin.email.trim().toLowerCase(), phone: admin.phone.trim(), password: admin.password },
+      admin: { fullName: admin.fullName.trim(), email: admin.email.trim().toLowerCase(), phone: admin.phone.trim(), password: admin.password, specialty: admin.specialty?.trim() || "", degree: admin.degree?.trim() || "" },
       doctors: doctors.map((d) => ({ fullName: d.fullName.trim(), email: d.email.trim().toLowerCase(), phone: d.phone.trim(), specialty: d.specialty?.trim() || "", degree: d.degree?.trim() || "", password: d.password })),
       receptionists: receptionists.map((r) => ({ fullName: r.fullName.trim(), email: r.email.trim().toLowerCase(), phone: r.phone.trim(), password: r.password })),
       branch: { name: branchName.trim(), code: branchCode.trim(), address: branchAddress.trim(), city: branchCity.trim(), phone: branchPhone.trim() },
@@ -306,11 +400,16 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
         defaultAppointmentDuration: Number(duration) || 30,
         paymentWorkflow,
         enableNotifications,
+        // ✨ Smart Setup: تفضيل الحجز الإلكتروني الصريح من الاستبيان (أو تعديل السوبر أدمن)
+        enableOnlineBooking,
       },
       workingHours,
       assignAllStaffToPrimaryBranch: assignAllStaff,
       // ✨ TASK 2 (Part 4): اختيار الميزات الأول (غير الأساسي فقط — الأساسي دايمًا ON على السيرفر)
       features: { ...featureSelection },
+      // ✨ Smart Setup: ربط طلب الـ onboarding + استيراد الخدمات والأسعار
+      onboardingRequestId: onboardingImport?.requestId || "",
+      importServices,
     }
   }
 
@@ -438,6 +537,21 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                 <CheckCircle2 className="h-4 w-4" /> Go to clinic page
               </Button>
             </div>
+
+            {/* ✨ Smart Setup: ملخص الاستيراد الفعلي من الرد + رابط مراجعة طلب الـ onboarding */}
+            {createdResult.onboarding && (
+              <div className="p-4 rounded-xl bg-[#6B9CFF]/5 border border-[#6B9CFF]/20 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">
+                  <Sparkles className="h-3.5 w-3.5 inline text-[#6B9CFF] mr-1" />
+                  Smart Setup completed — imported {createdResult.onboarding.visitTypesImported} visit type(s) and{" "}
+                  {createdResult.onboarding.servicesImported} service(s) &amp; prices from{" "}
+                  Dr. {createdResult.onboarding.doctorName}&apos;s submission. The onboarding record is kept for the audit trail.
+                </p>
+                <Button variant="outline" size="sm" className="h-8 rounded-lg shrink-0" onClick={() => router.push(`/super-admin/onboarding/${createdResult.onboarding!.requestId}`)}>
+                  <ExternalLink className="h-3.5 w-3.5 mr-1" /> View onboarding request
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -446,6 +560,46 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
 
   return (
     <div className="space-y-6">
+      {/* ── ✨ Smart Setup: ملخص الاستيراد من استبيان الدكتور ── */}
+      {onboardingImport && preview && (
+        <Card className="premium-card border-none border-[#6B9CFF]/30 bg-[#6B9CFF]/[0.03]">
+          <CardContent className="p-5 space-y-3">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-[#6B9CFF]/10 shrink-0">
+                <Sparkles className="h-5 w-5 text-[#6B9CFF]" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <p className="text-sm font-bold text-foreground">
+                  Smart Setup — importing from Dr. {onboardingImport.doctorName}&apos;s onboarding submission
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Everything the doctor shared is pre-filled below and stays fully editable. Only the missing
+                  mandatory pieces (plan, emails, initial passwords) need to be completed. Nothing is created until
+                  the final confirmation on the Review step.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {onboardingImport.preview.filledSections.length === 0 && (
+                <span className="text-[11px] font-semibold text-[#F4B860] px-2 py-1 rounded-md border border-[#F4B860]/30 bg-[#F4B860]/10">
+                  The doctor submitted an empty form — all fields below are manual
+                </span>
+              )}
+              {preview.filledSections.map((section) => (
+                <span key={section} className="text-[11px] font-semibold text-[#6BCB77] px-2 py-1 rounded-md border border-[#6BCB77]/30 bg-[#6BCB77]/10">
+                  ✓ {IMPORT_SECTION_LABELS[section]} — imported
+                </span>
+              ))}
+              {preview.missingSections.map((section) => (
+                <span key={section} className="text-[11px] font-semibold text-muted-foreground px-2 py-1 rounded-md border border-dashed border-border/60">
+                  {IMPORT_SECTION_LABELS[section]} — not provided
+                </span>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Step indicator */}
       <div className="flex items-center gap-1 overflow-x-auto pb-2">
         {STEPS.map((s, i) => (
@@ -507,6 +661,21 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                 <div>
                   <Label htmlFor="clinic-address">Address</Label>
                   <Input id="clinic-address" className={cn("mt-2", inputClass)} value={address} onChange={(e: ChangeEvent<HTMLInputElement>) => setAddress(e.target.value)} placeholder="Street, district" />
+                </div>
+                {/* ✨ Smart Setup: تفاصيل إضافية من الاستبيان → ClinicSettings */}
+                <div>
+                  <Label htmlFor="clinic-website">Website</Label>
+                  <Input id="clinic-website" className={cn("mt-2", inputClass)} value={website} onChange={(e: ChangeEvent<HTMLInputElement>) => setWebsite(e.target.value)} placeholder="https://clinic.com" dir="ltr" />
+                  {fieldError("clinic.website")}
+                </div>
+                <div>
+                  <Label htmlFor="clinic-location">Map Location URL</Label>
+                  <Input id="clinic-location" className={cn("mt-2", inputClass)} value={locationUrl} onChange={(e: ChangeEvent<HTMLInputElement>) => setLocationUrl(e.target.value)} placeholder="https://maps.google.com/..." dir="ltr" />
+                  {fieldError("clinic.locationUrl")}
+                </div>
+                <div>
+                  <Label htmlFor="clinic-tax">Tax Number</Label>
+                  <Input id="clinic-tax" className={cn("mt-2", inputClass)} value={taxNumber} onChange={(e: ChangeEvent<HTMLInputElement>) => setTaxNumber(e.target.value)} placeholder="Optional" dir="ltr" />
                 </div>
               </div>
 
@@ -623,6 +792,15 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                   <Label htmlFor="admin-phone">Phone</Label>
                   <Input id="admin-phone" className={cn("mt-2", inputClass)} value={admin.phone} onChange={(e: ChangeEvent<HTMLInputElement>) => setAdmin({ ...admin, phone: e.target.value })} placeholder="+20 100 000 0000" />
                   {fieldError("admin.phone")}
+                </div>
+                {/* ✨ Smart Setup: التخصص والدرجة العلمية من ملف الطبيب (اختياري) */}
+                <div>
+                  <Label htmlFor="admin-specialty">Specialty</Label>
+                  <Input id="admin-specialty" className={cn("mt-2", inputClass)} value={admin.specialty || ""} onChange={(e: ChangeEvent<HTMLInputElement>) => setAdmin({ ...admin, specialty: e.target.value })} placeholder="e.g. Cardiology" />
+                </div>
+                <div>
+                  <Label htmlFor="admin-degree">Degree</Label>
+                  <Input id="admin-degree" className={cn("mt-2", inputClass)} value={admin.degree || ""} onChange={(e: ChangeEvent<HTMLInputElement>) => setAdmin({ ...admin, degree: e.target.value })} placeholder="e.g. MBBCh" />
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
@@ -742,6 +920,33 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                   ))}
                 </div>
               )}
+
+              {/* ✨ Smart Setup: ترشيحات فريق العمل من الاستبيان — الأسماء فقط؛
+                  الحسابات بتتأنش لما الإيميل والباسورد الإلزاميين يتملوا يدويًا */}
+              {preview && preview.staff.source === "ONBOARDING" && (preview.staff.suggestions.length > 0 || preview.staff.unnamedCount > 0 || preview.staff.expectedTeamSize) && (
+                <div className="p-4 rounded-xl bg-[#6B9CFF]/5 border border-[#6B9CFF]/20 space-y-2">
+                  <p className="text-xs font-bold text-[#6B9CFF] flex items-center gap-1.5">
+                    <UsersRound className="h-3.5 w-3.5" /> From the onboarding submission — Staff &amp; Team
+                  </p>
+                  {preview.staff.expectedTeamSize && (
+                    <p className="text-xs text-muted-foreground">Expected team size: {preview.staff.expectedTeamSize}</p>
+                  )}
+                  {preview.staff.suggestions.length > 0 && (
+                    <div className="space-y-1">
+                      {preview.staff.suggestions.map((s, i) => (
+                        <p key={i} className="text-xs text-muted-foreground">
+                          • {s.fullName}{s.role ? ` — ${s.role}` : ""} <span className="text-[10px]">(add email + password above to create the account)</span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                  {preview.staff.unnamedCount > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      {preview.staff.unnamedCount} team entr{preview.staff.unnamedCount === 1 ? "y" : "ies"} had no name — no account can be created for them (mandatory info missing).
+                    </p>
+                  )}
+                </div>
+              )}
               <p className="text-xs text-muted-foreground">
                 Receptionists get the standard RECEPTIONIST permissions only — no administrator access. They sign in with the email and
                 initial password you set; no invitation emails.
@@ -813,6 +1018,14 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
               <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
                 <input type="checkbox" className="h-4 w-4 rounded border-input" checked={enableNotifications} onChange={(e: ChangeEvent<HTMLInputElement>) => setEnableNotifications(e.target.checked)} />
                 Enable in-app notifications
+              </label>
+
+              {/* ✨ Smart Setup: تفضيل الحجز الإلكتروني الصريح من الدكتور — قابل للتعديل */}
+              <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
+                <input type="checkbox" className="h-4 w-4 rounded border-input" checked={enableOnlineBooking} onChange={(e: ChangeEvent<HTMLInputElement>) => setEnableOnlineBooking(e.target.checked)} />
+                {preview?.preferences.enableOnlineBooking !== null && preview?.preferences.enableOnlineBooking !== undefined
+                  ? "Enable online booking (doctor explicitly opted in — toggle freely)"
+                  : "Enable online booking"}
               </label>
 
               <div>
@@ -976,6 +1189,70 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                     deviations from the plan defaults are stored as explicit overrides (visible in Feature Management).
                   </p>
                 </div>
+
+                {/* ── ✨ Smart Setup: ملخص الاستيراد قبل التأكيد النهائي ── */}
+                {onboardingImport && preview && (
+                  <div className="p-4 rounded-xl bg-[#6B9CFF]/5 border border-[#6B9CFF]/20 md:col-span-2 space-y-3">
+                    <p className="text-xs font-semibold text-[#6B9CFF] uppercase tracking-wider flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5" /> Imported from Dr. {onboardingImport.doctorName}&apos;s onboarding
+                    </p>
+                    <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+                      <p>
+                        <span className="font-semibold text-foreground">Working hours:</span>{" "}
+                        {preview.workingHours.source === "ONBOARDING"
+                          ? `from the submission (${preview.workingHours.days.filter((d) => !d.isClosed).length} open day(s))`
+                          : "not provided — standard week kept (editable in Settings)"}
+                      </p>
+                      <p>
+                        <span className="font-semibold text-foreground">Preferences:</span>{" "}
+                        {preview.preferences.paymentWorkflow
+                          ? preview.preferences.paymentWorkflow.replaceAll("_", " ").toLowerCase()
+                          : "payment workflow not specified"}{" "}
+                        • {preview.preferences.defaultAppointmentDuration ?? "no"} duration
+                        {preview.preferences.enableOnlineBooking === null ? " • online booking unanswered" : ""}
+                      </p>
+                    </div>
+
+                    {preview.services.source === "ONBOARDING" && (
+                      <div className="space-y-2">
+                        {preview.services.importable.length > 0 && (
+                          <label className="flex items-start gap-2 text-xs text-muted-foreground cursor-pointer">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 rounded border-input mt-0.5"
+                              checked={importServices}
+                              onChange={(e: ChangeEvent<HTMLInputElement>) => setImportServices(e.target.checked)}
+                            />
+                            <span>
+                              Create <span className="font-semibold text-foreground">{preview.services.importable.length} service(s) &amp; prices</span> from the
+                              submission ({preview.services.importable.map((s) => `${s.name} — ${s.price}`).slice(0, 4).join(", ")}
+                              {preview.services.importable.length > 4 ? ` +${preview.services.importable.length - 4} more` : ""}) into the visit types and services catalogs.
+                            </span>
+                          </label>
+                        )}
+                        {preview.services.skipped.length > 0 && (
+                          <p className="text-xs text-[#F4B860]">
+                            {preview.services.skipped.length} listed item(s) skipped — no numeric price was given (e.g. &quot;upon request&quot;). They stay in the
+                            onboarding record for you to handle manually.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {preview.unmapped.length > 0 && (
+                      <details className="text-xs text-muted-foreground">
+                        <summary className="cursor-pointer font-semibold text-foreground">
+                          {preview.unmapped.length} answered field(s) have no matching Nexora setting — kept in the onboarding record only
+                        </summary>
+                        <div className="mt-2 space-y-1 ps-4">
+                          {preview.unmapped.map((u, i) => (
+                            <p key={i}>• {IMPORT_SECTION_LABELS[u.section]} › {u.label}: <span className="italic">{u.value.slice(0, 120)}{u.value.length > 120 ? "…" : ""}</span></p>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                )}
               </div>
 
               <p className="text-xs text-muted-foreground">
@@ -1007,7 +1284,8 @@ export function ClinicWizard({ plans }: { plans: PlanOption[] }) {
                 className="rounded-xl bg-[#6BCB77] hover:bg-[#6BCB77]/90 text-white gap-2"
               >
                 {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                {isPending ? "Creating..." : "Create Clinic & Set Up Accounts"}
+                {/* ✨ Smart Setup: نص التحميل بيعكس العملية الفعلية (Setup Clinic) */}
+                {isPending ? (onboardingImport ? "Setting up clinic..." : "Creating...") : onboardingImport ? "Confirm Setup Clinic" : "Create Clinic & Set Up Accounts"}
               </Button>
             )}
           </div>

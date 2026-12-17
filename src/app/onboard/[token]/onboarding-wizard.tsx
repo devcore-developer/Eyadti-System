@@ -262,37 +262,52 @@ export function OnboardingWizard({ token, doctorName, initialDraft, initialStep,
   if (result) {
     const partial = result.status === "SUBMITTED_INCOMPLETE"
     return (
-      <div dir={rtl ? "rtl" : "ltr"} className="max-w-2xl mx-auto px-5 py-10">
+      <div dir={rtl ? "rtl" : "ltr"} className="max-w-xl mx-auto px-5 py-10">
         <WizardShell lang={lang} setLang={setLang} hideProgress>
-          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.35 }} className="py-8 text-center space-y-6">
-            <div className="relative inline-block">
-              <div className="w-20 h-20 rounded-full bg-emerald-100 flex items-center justify-center">
-                <CheckCircle2 className="w-12 h-12 text-emerald-600" strokeWidth={1.5} />
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="py-6">
+            <div
+              className="bg-white rounded-[28px] border border-slate-100 px-6 sm:px-10 py-10 text-center space-y-6"
+              style={{ boxShadow: "0 20px 60px rgba(15,23,42,.06)" }}
+            >
+              {/* The real Nexora logo — same asset used across the product */}
+              <div className="flex items-center justify-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/dashboard-logo.png" alt="Nexora" className="h-12 w-12 object-contain" />
+                <span className="text-lg font-extrabold tracking-tight text-slate-900">Nexora</span>
               </div>
-              <div className="absolute inset-0 rounded-full border-4 border-emerald-200 animate-ping opacity-60" />
-            </div>
-            <div>
-              <h2 className="text-2xl font-extrabold text-slate-900">{t("done", lang)}</h2>
-              <p className="text-sm text-slate-500 mt-2 leading-relaxed max-w-md mx-auto">
-                {partial ? t("donePartial", lang) : t("doneFull", lang)}
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-3 px-5 py-3 rounded-2xl bg-slate-50 border border-slate-100">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t("refLabel", lang)}</span>
-              <span className="font-mono text-sm font-bold text-slate-700" dir="ltr">
-                #{result.requestId.slice(-8).toUpperCase()}
-              </span>
-            </div>
-            <div className="text-start bg-white p-6 rounded-[24px] border border-slate-100 space-y-3">
-              <p className="text-sm font-bold text-slate-800">{t("whatsNext", lang)}</p>
-              {[t("next1", lang), t("next2", lang), t("next3", lang)].map((line, i) => (
-                <div key={i} className="flex items-start gap-3">
-                  <span className="w-6 h-6 rounded-full bg-gradient-to-br from-[#5BC0BE] to-[#6B9CFF] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
-                  <p className="text-sm text-slate-600 leading-relaxed">{line}</p>
+
+              <div className="flex justify-center">
+                <div className="w-16 h-16 rounded-full bg-emerald-50 border border-emerald-100 flex items-center justify-center">
+                  <CheckCircle2 className="w-9 h-9 text-emerald-600" strokeWidth={1.5} />
                 </div>
-              ))}
+              </div>
+
+              <div className="space-y-3">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-snug">{t("done", lang)}</h2>
+                <p className="text-sm sm:text-[15px] text-slate-500 leading-relaxed max-w-lg mx-auto">
+                  {partial ? t("donePartial", lang) : t("doneFull", lang)}
+                </p>
+              </div>
+
+              <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-100">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t("refLabel", lang)}</span>
+                <span className="font-mono text-sm font-bold text-slate-700" dir="ltr">
+                  #{result.requestId.slice(-8).toUpperCase()}
+                </span>
+              </div>
+
+              <div className="text-start bg-slate-50/60 p-5 sm:p-6 rounded-2xl border border-slate-100 space-y-3.5">
+                <p className="text-sm font-bold text-slate-800">{t("whatsNext", lang)}</p>
+                {[t("next1", lang), t("next2", lang), t("next3", lang)].map((line, i) => (
+                  <div key={i} className="flex items-start gap-3">
+                    <span className="w-6 h-6 rounded-full bg-[#5BC0BE]/10 text-[#2E9D9A] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
+                    <p className="text-sm text-slate-600 leading-relaxed">{line}</p>
+                  </div>
+                ))}
+              </div>
+
+              <p className="text-xs text-slate-400 leading-relaxed">{t("closeNote", lang)}</p>
             </div>
-            <p className="text-xs text-slate-400">{t("closeNote", lang)}</p>
           </motion.div>
         </WizardShell>
       </div>
@@ -745,7 +760,9 @@ function WizardShell({
       <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/80 border-b border-slate-100">
         <div className="max-w-[1200px] mx-auto px-5 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#5BC0BE] to-[#6B9CFF] flex items-center justify-center text-white font-extrabold">N</div>
+            {/* The real Nexora logo — same asset used across the product */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/dashboard-logo.png" alt="Nexora" className="h-9 w-9 rounded-xl object-contain" />
             <div>
               <p className="text-sm font-extrabold text-slate-900 leading-none">Nexora</p>
               <p className="text-[10px] font-semibold text-slate-400">{t("portalTitle", lang)}</p>

@@ -6,7 +6,8 @@
 // Shows exactly what the doctor submitted — empty answers are shown as
 // "Not provided" (never invented), missing sections are flagged, and the
 // Super Admin can move the request through the review lifecycle and then
-// provision the real account with manual credentials (TASK 1 + TASK 3).
+// start the Smart Setup flow (Setup Clinic) which opens the existing
+// Create Clinic wizard pre-filled from this submission (SMART SETUP).
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
@@ -19,7 +20,7 @@ import {
 } from "@/components/ui/dialog"
 import {
   ArrowLeft, Building2, User, Palette, Clock, Wallet, Users, Settings2,
-  CheckCircle2, AlertCircle, KeyRound, ClipboardList,
+  CheckCircle2, AlertCircle, Wand2, ClipboardList,
   Eye, Ban, FileWarning, ExternalLink, MessageSquareText,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -27,7 +28,6 @@ import { cn } from "@/lib/utils"
 import { format } from "date-fns"
 import type { OnboardingRequestListItem } from "@/lib/actions/onboarding"
 import { updateOnboardingReview } from "@/lib/actions/onboarding"
-import { ManualProvisioningDialog } from "@/components/super-admin/onboarding/manual-provisioning-dialog"
 import type { OnboardingDraft } from "@/lib/validations/onboarding"
 import {
   ONBOARDING_SECTIONS,
@@ -148,9 +148,10 @@ export function RequestDetailView({ request, draft }: { request: DetailRequest; 
   const router = useRouter()
   const [reviewNotes, setReviewNotes] = useState(request.reviewNotes || "")
   const [loading, setLoading] = useState<string | null>(null)
-  const [showProvision, setShowProvision] = useState(false)
+  const [showSetup, setShowSetup] = useState(false)
 
-  const canProvision =
+  // ✨ Smart Setup: نفس البوابة السابقة — الطلب لازم يكون مُرسل وغير مُفعّل
+  const canSetup =
     request.status === "SUBMITTED" ||
     request.status === "SUBMITTED_INCOMPLETE" ||
     request.status === "UNDER_REVIEW" ||
@@ -212,11 +213,11 @@ export function RequestDetailView({ request, draft }: { request: DetailRequest; 
         {request.provisionedClinicId ? (
           <Button variant="outline" onClick={() => window.open(`/super-admin/clinics/${request.provisionedClinicId}`, "_blank")}>
             <ExternalLink className="h-4 w-4 mr-2" />
-            Open {request.provisionedClinicName || "provisioned clinic"}
+            Open {request.provisionedClinicName || "created clinic"}
           </Button>
-        ) : canProvision ? (
-          <Button onClick={() => setShowProvision(true)}>
-            <KeyRound className="h-4 w-4 mr-2" /> Provision Account
+        ) : canSetup ? (
+          <Button onClick={() => setShowSetup(true)}>
+            <Wand2 className="h-4 w-4 mr-2" /> Setup Clinic
           </Button>
         ) : null}
       </div>
@@ -412,7 +413,7 @@ export function RequestDetailView({ request, draft }: { request: DetailRequest; 
               <Textarea
                 value={reviewNotes}
                 onChange={(e) => setReviewNotes(e.target.value)}
-                placeholder="Anything the team should know before provisioning — e.g., call the doctor to confirm the pricing list."
+                placeholder="Anything the team should know before setting up the clinic — e.g., call the doctor to confirm the pricing list."
                 className="min-h-[80px]"
               />
             </div>
@@ -449,7 +450,7 @@ export function RequestDetailView({ request, draft }: { request: DetailRequest; 
             <div className="flex-1">
               <p className="text-sm font-bold">Request completed</p>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Provisioned as {request.provisionedClinicName || request.provisionedClinicId} on{" "}
+                Set up as {request.provisionedClinicName || request.provisionedClinicId} on{" "}
                 {request.activatedAt ? format(new Date(request.activatedAt), "MMM d, yyyy") : "—"}.
                 This record is kept for the audit trail.
               </p>
@@ -458,34 +459,48 @@ export function RequestDetailView({ request, draft }: { request: DetailRequest; 
         </Card>
       )}
 
-      {/* Provisioning dialog (TASK 1 + TASK 3 link) */}
-      <Dialog open={showProvision} onOpenChange={setShowProvision}>
+      {/* ── ✨ Smart Setup: تأكيد "Setup Clinic" → فتح المعالج الحالي مملوء من الاستبيان ── */}
+      <Dialog open={showSetup} onOpenChange={setShowSetup}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Provision From This Request</DialogTitle>
+            <DialogTitle>Setup Clinic From This Request</DialogTitle>
             <DialogDescription>
-              The onboarding answers are passed as prefilled suggestions. You set the email and
-              password yourself — the doctor gets the credentials from you, not from any email.
+              Opens the existing clinic setup wizard with everything Dr. {request.doctorName} submitted
+              already filled in. You review and edit it, complete only the missing mandatory fields
+              (plan, emails, initial passwords) and confirm. The doctor never has to provide the same
+              information twice — and no email or invitation is sent to anyone.
             </DialogDescription>
           </DialogHeader>
           <div className="p-4 rounded-xl bg-muted/30 border border-border/50 space-y-2 text-sm">
-            <p className="flex justify-between"><span className="text-muted-foreground">Clinic name</span><span className="font-semibold">{prefills.clinicName || "—"}</span></p>
-            <p className="flex justify-between"><span className="text-muted-foreground">Doctor name</span><span className="font-semibold">{prefills.doctorName || "—"}</span></p>
-            <p className="flex justify-between"><span className="text-muted-foreground">Email</span><span className="font-semibold">{prefills.doctorEmail || "— (you enter it)"}</span></p>
-            <p className="flex justify-between"><span className="text-muted-foreground">Phone / address</span><span className="font-semibold">{prefills.clinicPhone || "—"}</span></p>
+            <p className="flex justify-between gap-4">
+              <span className="text-muted-foreground">Clinic name</span>
+              <span className="font-semibold">{prefills.clinicName || "—"}</span>
+            </p>
+            <p className="flex justify-between gap-4">
+              <span className="text-muted-foreground">Doctor profile</span>
+              <span className="font-semibold">{prefills.doctorName || "—"}{prefills.specialty ? ` · ${prefills.specialty}` : ""}</span>
+            </p>
+            <p className="flex justify-between gap-4">
+              <span className="text-muted-foreground">Sections provided</span>
+              <span className="font-semibold">
+                {7 - missing.length}/7 · completion {request.completionPercent}%
+              </span>
+            </p>
+            {missing.length > 0 && (
+              <p className="text-xs text-[#F4B860]">
+                Left empty by the doctor (stays empty — you complete manually if needed):{" "}
+                {missing.map((m) => getSectionLabel(m as OnboardingSection)).join(", ")}
+              </p>
+            )}
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setShowProvision(false)}>Cancel</Button>
-            <ManualProvisioningDialog
-              triggerLabel="Continue to Provisioning"
-              triggerSize="sm"
-              prefill={prefills}
-              onboardingRequestId={request.id}
-              onProvisioned={() => {
-                setShowProvision(false)
-                router.refresh()
-              }}
-            />
+            <Button variant="ghost" onClick={() => setShowSetup(false)}>Cancel</Button>
+            <Button
+              onClick={() => router.push(`/super-admin/clinics/new?onboarding=${request.id}`)}
+              className="bg-[#6B9CFF] hover:bg-[#6B9CFF]/90 text-white gap-2"
+            >
+              <Wand2 className="h-4 w-4" /> Continue to Setup Clinic
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
