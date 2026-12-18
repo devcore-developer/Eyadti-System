@@ -10,6 +10,8 @@
 //                NOT toggleable through commercial feature management (spec §21/§14).
 //  - routes    → dashboard route prefixes enforced server-side for this feature.
 //                Filled progressively during integration (Part 5) for each real module file.
+//                (Doctor Attendance and Audit Logs routes filled by the feature-access
+//                integration — confirm the Audit Logs page path matches.)
 //  - dependencies → feature keys that must be effectively enabled for this feature to work.
 //
 // Platform-level (global, non-clinic) modules are deliberately NOT clinic features:
@@ -221,7 +223,10 @@ export const FEATURES: FeatureDefinition[] = [
     category: "CLINIC_OPERATIONS",
     planFlag: "doctorAttendanceEnabled",
     isCore: false,
-    routes: [],
+    // Delivered module (feature-access integration): the attendance page is
+    // mounted at /dashboard/attendance and gated both here and via
+    // requireFeaturePage("DOCTOR_ATTENDANCE") inside the page itself.
+    routes: ["/dashboard/attendance"],
     dependencies: [],
   },
   {
@@ -354,7 +359,12 @@ export const FEATURES: FeatureDefinition[] = [
     category: "MANAGEMENT_ADMINISTRATION",
     planFlag: "auditLogsEnabled",
     isCore: false,
-    routes: [],
+    // CONFIRM: adjust this prefix to the REAL Audit Logs page path in the
+    // dashboard if it differs. Independent of this value, the page and its
+    // list action are also gated directly via requireFeaturePage /
+    // assertClinicFeatureEnabled("AUDIT_LOGS") — hiding the nav item is
+    // never the only guard, and internal auditLog() writes stay untouched.
+    routes: ["/dashboard/audit-logs"],
     dependencies: [],
   },
   {

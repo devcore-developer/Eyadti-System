@@ -2,6 +2,12 @@
 //
 // Bilingual strings for the public Doctor Onboarding wizard (AR/EN + RTL),
 // following the same localization approach as the public booking flow.
+//
+// §5 CHANGE: the success copy now states exactly what happened — the
+// onboarding information was RECEIVED and will be REVIEWED by the Nexora
+// team. It never implies the clinic has been created, activated, or is
+// ready to use. All string KEYS are unchanged (only the values of
+// done / doneFull / donePartial were reworded).
 
 export type Lang = "ar" | "en"
 
@@ -175,26 +181,26 @@ const STRINGS = {
   // it never claims the clinic was created, provisioned or activated.
   done: { ar: "تم استلام بيانات عيادتك بنجاح", en: "Your clinic information was received successfully" },
   doneFull: {
-    ar: "شكرًا لثقتك في Nexora. تم استلام إجاباتك بنجاح، وسيقوم فريقنا بمراجعة بيانات العيادة والتواصل معك إذا احتجنا إلى أي معلومات إضافية.",
-    en: "Thank you for your trust in Nexora. Your answers were received, and our team will review your clinic information and contact you if any additional details are needed.",
+    ar: "شكرًا لثقتك في Nexora. تم استلام بيانات العيادة بنجاح، وسيقوم فريقنا بمراجعتها والتواصل معك عند الحاجة لاستكمال إجراءات الإعداد.",
+    en: "Thank you for your trust in Nexora. Your clinic information was received successfully, and our team will review it and contact you when needed to complete the setup process.",
   },
   donePartial: {
-    ar: "شكرًا لثقتك في Nexora. تم استلام إجاباتك بنجاح (مع بعض الأقسام الفارغة)، وسيقوم فريقنا بمراجعة بيانات العيادة والتواصل معك إذا احتجنا إلى أي معلومات إضافية أو استكمال بعض البيانات.",
-    en: "Thank you for your trust in Nexora. Your answers were received (some sections were left empty), and our team will review your clinic information and contact you if any additional details are needed.",
+    ar: "شكرًا لثقتك في Nexora. تم استلام بيانات العيادة بنجاح (مع بعض الأقسام الفارغة)، وسيقوم فريقنا بمراجعتها والتواصل معك عند الحاجة لاستكمال إجراءات الإعداد.",
+    en: "Thank you for your trust in Nexora. Your clinic information was received successfully (some sections were left empty), and our team will review it and contact you when needed to complete the setup process.",
   },
   refLabel: { ar: "رقم الطلب", en: "Reference" },
   whatsNext: { ar: "ماذا يحدث بعد ذلك؟", en: "What happens next" },
   next1: {
-    ar: "يقوم فريق Nexora بمراجعة إجاباتك بعناية",
-    en: "The Nexora team carefully reviews your answers",
+    ar: "يقوم فريق Nexora بمراجعة بيانات العيادة بعناية",
+    en: "The Nexora team carefully reviews your clinic information",
   },
   next2: {
-    ar: "سنتواصل معك لترتيب حساب العيادة والاشتراك",
-    en: "We contact you to arrange your clinic account and subscription",
+    ar: "سنتواصل معك عند الحاجة لاستكمال إجراءات الإعداد",
+    en: "We contact you when needed to complete the setup process",
   },
   next3: {
-    ar: "تستلم بيانات الدخول (البريد وكلمة المرور) من الفريق مباشرة",
-    en: "You receive your login credentials directly from the team",
+    ar: "بعد إتمام الإعداد تستلم بيانات الدخول من فريق Nexora مباشرة",
+    en: "Once setup is completed, you receive your login credentials directly from the Nexora team",
   },
   closeNote: {
     ar: "يمكنك إغلاق هذه الصفحة الآن — ويمكنك العودة إلى نفس الرابط في أي وقت للاطلاع على حالة طلبك",
